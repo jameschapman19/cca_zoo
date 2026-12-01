@@ -11,9 +11,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - `ACECCA`, nonparametric two-view CCA by alternating conditional expectations: each
   iteration regresses one view's score on the other view with cross-fitted predictions. Any
-  scikit-learn regressor is the smoother; the default is the open-weight (Apache-2.0)
-  TabDPT tabular foundation model, installed with `pip install cca-zoo[tabdpt]`, which fits
-  by passing the training rows as context.
+  scikit-learn regressor is the smoother. The default is NVIDIA's open-weight Kumo Tabular
+  (small), installed with `pip install cca-zoo[kumo]`; `TabDPTSmoother` (Apache-2.0,
+  `cca-zoo[tabdpt]`) is the alternative. Both fit by passing the training rows as context.
 - `LeJEPA(unbiased=True)` uses an unbiased estimate of SIGReg's squared characteristic-function
   error, dropping the `i = j` terms of the empirical characteristic function's squared
   modulus. The default plug-in statistic, which the reference implementation uses, has

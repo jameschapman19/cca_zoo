@@ -8,6 +8,14 @@ Kernel- and graph-based nonparametric CCA methods.
 
 ---
 
+::: cca_zoo.nonparametric.TabDPTSmoother
+
+---
+
+::: cca_zoo.nonparametric.KumoSmoother
+
+---
+
 ::: cca_zoo.nonparametric.KCCA
 
 ---

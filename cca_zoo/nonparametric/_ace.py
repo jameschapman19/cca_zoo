@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+from functools import cache
 from numbers import Integral, Real
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -62,14 +63,72 @@ class TabDPTSmoother(RegressorMixin, BaseEstimator):
         return predicted
 
 
-def _default_regressor() -> TabDPTSmoother:
-    """TabDPT, which needs the ``tabdpt`` package."""
-    if importlib.util.find_spec("tabdpt") is None:
+@cache
+def _kumo_model(size: str) -> Any:
+    """NVIDIA's pretrained Kumo Tabular regressor of ``size``, loaded once."""
+    import sdm
+
+    return sdm.models.KumoTabular(task="regression", size=size, device="cpu")
+
+
+class KumoSmoother(RegressorMixin, BaseEstimator):
+    """NVIDIA's Kumo Tabular, an open-weight tabular foundation model, as a regressor.
+
+    Fitting hands the rows to the pretrained transformer as context; prediction
+    is the mean of the 999 quantiles it returns. Needs
+    ``pip install structured-data-models``; the OpenMDW-1.1 weights are
+    downloaded from the Hugging Face Hub on first use.
+
+    Args:
+        size: ``"small"``, ``"medium"`` or ``"large"``. Default is ``"small"``.
+        num_estimators: Forward passes averaged per prediction, each with its
+            own preprocessing of the context. Default is 2.
+        seed: Seed of the ensemble's preprocessing. Default is 0.
+    """
+
+    def __init__(
+        self,
+        size: Literal["small", "medium", "large"] = "small",
+        num_estimators: int = 2,
+        seed: int = 0,
+    ) -> None:
+        self.size = size
+        self.num_estimators = num_estimators
+        self.seed = seed
+
+    def fit(self, X: np.ndarray, y: np.ndarray) -> KumoSmoother:
+        """Hand ``X`` and ``y`` to the model as its context."""
+        import torch
+
+        self.context_ = torch.as_tensor(X, dtype=torch.float32)
+        self.targets_ = torch.as_tensor(y, dtype=torch.float32)[:, None]
+        return self
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        """Predictions for ``X`` given the context."""
+        import torch
+
+        with torch.no_grad():
+            quantiles = _kumo_model(self.size)(
+                x_context=self.context_,
+                y_context=self.targets_,
+                x_query=torch.as_tensor(X, dtype=torch.float32),
+                num_estimators=self.num_estimators,
+                generator=torch.Generator().manual_seed(self.seed),
+            )
+        predicted: np.ndarray = quantiles.to_pandas().to_numpy().mean(axis=1)
+        return predicted
+
+
+def _default_regressor() -> KumoSmoother:
+    """Kumo Tabular (small), which needs the ``structured-data-models`` package."""
+    if importlib.util.find_spec("sdm") is None:
         raise ImportError(
-            "ACECCA's default regressor needs tabdpt: pip install tabdpt. "
-            "Or pass any scikit-learn regressor as `regressor`."
+            "ACECCA's default regressor needs structured-data-models: "
+            "pip install structured-data-models. Or pass any scikit-learn "
+            "regressor as `regressor`."
         )
-    return TabDPTSmoother()
+    return KumoSmoother()
 
 
 def _standardise(
@@ -99,16 +158,18 @@ class ACECCA(BaseModel):
     orthogonal to the earlier ones in the training scores.
 
     The regressor is the smoother, so a pretrained tabular foundation model
-    such as TabDPT can be used with no fitting beyond handing it the training
-    rows as context. Predictions used in the iteration are cross-fitted, since
+    such as Kumo Tabular or TabDPT can be used with no fitting beyond handing
+    it the training rows as context. Predictions used in the iteration are cross-fitted, since
     in-sample ones would inflate the correlation.
 
     Args:
         n_components: Number of latent dimensions. Default is 1.
         center: Whether to centre each view. Default is True.
         regressor: A scikit-learn regressor, cloned for each fit. None uses
-            :class:`TabDPTSmoother`, the open-weight TabDPT tabular foundation
-            model on the CPU, which needs ``pip install tabdpt``.
+            :class:`KumoSmoother`, NVIDIA's open-weight small Kumo Tabular
+            foundation model on the CPU, which needs
+            ``pip install structured-data-models``. :class:`TabDPTSmoother` is
+            the Apache-2.0 alternative.
         n_splits: Folds of the cross-fitted predictions. Default is 5.
         max_iter: Maximum alternations per component. Default is 10.
         tol: Stop when the correlation changes by less than this. Default is 1e-3.

@@ -8,7 +8,7 @@ from sklearn.ensemble import ExtraTreesRegressor
 from sklearn.linear_model import LinearRegression
 
 from cca_zoo.linear import RidgeCCA
-from cca_zoo.nonparametric import ACECCA
+from cca_zoo.nonparametric import ACECCA, KumoSmoother, TabDPTSmoother
 
 
 def _quadratic_views(n: int, seed: int = 0) -> list[np.ndarray]:
@@ -48,7 +48,14 @@ def test_a_flexible_regressor_finds_the_nonlinear_link() -> None:
 
 
 @pytest.mark.slow
-def test_tabdpt_is_the_default_smoother() -> None:
-    """The open-weight foundation model finds the link with no regressor given."""
-    pytest.importorskip("tabdpt")
-    assert _held_out_correlation(ACECCA(max_iter=2)) > 0.7
+@pytest.mark.parametrize(
+    ("package", "smoother"),
+    [("sdm", None), ("sdm", KumoSmoother()), ("tabdpt", TabDPTSmoother())],
+    ids=["default", "kumo", "tabdpt"],
+)
+def test_a_foundation_model_finds_the_link(
+    package: str, smoother: KumoSmoother | TabDPTSmoother | None
+) -> None:
+    """The open-weight models find the link; with no regressor given, Kumo is used."""
+    pytest.importorskip(package)
+    assert _held_out_correlation(ACECCA(regressor=smoother, max_iter=2)) > 0.7
