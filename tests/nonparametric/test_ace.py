@@ -59,3 +59,47 @@ def test_a_foundation_model_finds_the_link(
     """The open-weight models find the link; with no regressor given, Kumo is used."""
     pytest.importorskip(package)
     assert _held_out_correlation(ACECCA(regressor=smoother, max_iter=2)) > 0.7
+
+
+def _two_factor_views(n: int, seed: int = 0) -> list[np.ndarray]:
+    """Two shared nonlinear factors, each seen through a different feature."""
+    rng = np.random.default_rng(seed)
+    z = rng.standard_normal((n, 2))
+    noise = rng.standard_normal((n, 8))
+    return [
+        np.c_[
+            z[:, 0] ** 2 + 0.3 * noise[:, 0], z[:, 1] + 0.3 * noise[:, 1], noise[:, 2:4]
+        ],
+        np.c_[
+            np.cos(2 * z[:, 0]) + 0.3 * noise[:, 4],
+            np.tanh(2 * z[:, 1]) + 0.3 * noise[:, 5],
+            noise[:, 6:8],
+        ],
+    ]
+
+
+def _trees() -> ExtraTreesRegressor:
+    return ExtraTreesRegressor(50, min_samples_leaf=5, random_state=0)
+
+
+def test_convergence_is_tracked_per_component() -> None:
+    """One correlation per alternation for each component, within max_iter."""
+    model = ACECCA(2, regressor=_trees(), max_iter=5).fit(_two_factor_views(300))
+    assert len(model.convergence_) == 2
+    assert all(1 <= len(c) <= 5 for c in model.convergence_)
+    assert model.n_iter_ == max(len(c) for c in model.convergence_)
+    # The reported correlation is the cross-fitted score correlation, which
+    # tracks the last alternation's.
+    for history, reported in zip(model.convergence_, model.correlations_):
+        assert abs(history[-1] - reported) < 0.15
+
+
+def test_components_are_uncorrelated_in_both_views() -> None:
+    """Different components are uncorrelated within and across views."""
+    views = _two_factor_views(400)
+    model = ACECCA(2, regressor=_trees()).fit(views)
+    off_diagonal = model.cross_covariance_ - np.diag(np.diag(model.cross_covariance_))
+    assert np.abs(off_diagonal).max() < 0.1
+    held_out = _two_factor_views(1000, seed=1)
+    for scores in model.transform(held_out):
+        assert abs(np.corrcoef(scores.T)[0, 1]) < 0.25

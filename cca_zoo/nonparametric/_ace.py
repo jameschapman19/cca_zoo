@@ -131,19 +131,26 @@ def _default_regressor() -> KumoSmoother:
     return KumoSmoother()
 
 
-def _standardise(
-    scores: np.ndarray, previous: list[np.ndarray]
-) -> tuple[np.ndarray, float, float]:
-    """``scores`` orthogonalised to ``previous``, then centred and unit-variance.
-
-    Returns the standardised scores and the mean and standard deviation of the
-    orthogonalised ones, which :meth:`ACECCA.transform` applies to new data.
-    """
+def _orthogonalise(scores: np.ndarray, previous: list[np.ndarray]) -> np.ndarray:
+    """``scores`` centred, orthogonal to ``previous`` and at unit variance."""
     out = scores - scores.mean()
-    for p in previous:
-        out = out - p * (p @ out) / (p @ p)
-    mean, std = float(out.mean()), float(out.std())
-    return (out - mean) / std, mean, std
+    if previous:
+        basis = np.column_stack(previous)
+        out = out - basis @ np.linalg.lstsq(basis, out, rcond=None)[0]
+    return out / max(float(out.std()), 1e-12)
+
+
+def _whitener(raw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Mean and matrix giving ``raw`` uncorrelated, unit-variance columns.
+
+    The Cholesky factor keeps the first column's direction and orthogonalises
+    each later column to the ones before it, so components stay ordered.
+    """
+    mean = raw.mean(axis=0)
+    cov = np.atleast_2d(np.cov(raw, rowvar=False))
+    jitter = 1e-10 * max(float(np.trace(cov)), 1e-12) * np.eye(len(cov))
+    chol = np.linalg.cholesky(cov + jitter)
+    return mean, np.linalg.inv(chol).T
 
 
 class ACECCA(BaseModel):
@@ -154,8 +161,13 @@ class ACECCA(BaseModel):
     score, regresses that on the second view, and so on. With a linear
     regressor this is the power iteration for CCA; with a flexible one it
     maximises the correlation between $f(X_1)$ and $g(X_2)$ over smooth
-    functions (Breiman & Friedman's ACE). Each further component is
-    orthogonal to the earlier ones in the training scores.
+    functions (Breiman & Friedman's ACE).
+
+    Each further component's targets are made uncorrelated with the earlier
+    components' targets in both views, and the final scores are whitened with
+    the covariance of the cross-fitted ones, so a view's scores are
+    uncorrelated and ordered. This is second-order orthogonality, as in CCA:
+    nonlinear scores that are uncorrelated can still be dependent.
 
     The regressor is the smoother, so a pretrained tabular foundation model
     such as Kumo Tabular or TabDPT can be used with no fitting beyond handing
@@ -177,6 +189,12 @@ class ACECCA(BaseModel):
 
     Attributes:
         correlations_: Cross-fitted canonical correlation of each component.
+        cross_covariance_: Cross-covariance of the two views' cross-fitted
+            scores, shape (n_components, n_components). Both views' scores are
+            uncorrelated across components, so off-diagonal entries show how
+            far the components are from jointly orthogonal.
+        convergence_: One array per component, its cross-fitted correlation
+            after each alternation, to see whether it settled.
         n_iter_: Most alternations used by any component.
 
     References:
@@ -259,40 +277,56 @@ class ACECCA(BaseModel):
         scaled = [v / np.where(v.std(axis=0) > 0, v.std(axis=0), 1.0) for v in (X, Y)]
         start = RidgeCCA(self.n_components, shrinkage=0.1).fit(scaled)
         linear = start.transform(scaled)[1]
-        scores: list[list[np.ndarray]] = [[], []]
+        # Targets of earlier components, in both views: every new score is made
+        # orthogonal to all of them, so within- and across-view scores of
+        # different components are uncorrelated on the training rows.
+        previous: list[np.ndarray] = []
         self.regressors_: list[list[Any]] = [[], []]
-        self._standardisers: list[list[tuple[float, float]]] = [[], []]
-        self.correlations_ = np.zeros(self.n_components)
+        raw: list[list[np.ndarray]] = [[], []]
+        self.convergence_: list[np.ndarray] = []
         n_iter, converged = 0, True
         for c in range(self.n_components):
-            v, _, _ = _standardise(linear[:, c], scores[1])
-            previous = -np.inf
+            v = _orthogonalise(linear[:, c], previous)
+            history: list[float] = []
             for iteration in range(1, self.max_iter + 1):
-                u, mu, su = _standardise(self._smooth(base, X, v), scores[0])
-                v, mv, sv = _standardise(self._smooth(base, Y, u), scores[1])
-                correlation = float(u @ v) / (len(u) - 1)
-                if abs(correlation - previous) < self.tol:
+                from_x = self._smooth(base, X, v)
+                u = _orthogonalise(from_x, previous)
+                from_y = self._smooth(base, Y, u)
+                v = _orthogonalise(from_y, previous)
+                history.append(float(u @ v) / (len(u) - 1))
+                if iteration > 1 and abs(history[-1] - history[-2]) < self.tol:
                     break
-                previous = correlation
             else:
                 converged = False
             n_iter = max(n_iter, iteration)
-            self.correlations_[c] = correlation
-            for i, (view, target, moments) in enumerate(
-                ((X, v, (mu, su)), (Y, u, (mv, sv)))
+            self.convergence_.append(np.array(history))
+            for i, (view, target, cross_fitted) in enumerate(
+                ((X, v, from_x), (Y, u, from_y))
             ):
                 self.regressors_[i].append(clone(base).fit(view, target))
-                self._standardisers[i].append(moments)
-                scores[i].append(target)
+                raw[i].append(cross_fitted)
+            previous += [u, v]
         self.n_iter_: int = n_iter
         warn_if_not_converged(self, converged)
+        # Scale and rotation come from the cross-fitted scores; the centre from
+        # the fitted regressors' own predictions, so training scores have mean 0.
+        cross_fitted = [_whitener(np.column_stack(r)) for r in raw]
+        self._whiteners = [
+            (np.column_stack([r.predict(v) for r in regs]).mean(axis=0), matrix)
+            for v, regs, (_, matrix) in zip(centred, self.regressors_, cross_fitted)
+        ]
+        scores = [
+            (np.column_stack(r) - mean) @ matrix
+            for r, (mean, matrix) in zip(raw, cross_fitted)
+        ]
+        self.cross_covariance_ = scores[0].T @ scores[1] / (len(X) - 1)
+        self.correlations_ = np.diag(self.cross_covariance_).copy()
         self._fit_maps_and_importances(centred)
         return self
 
     def _transform_view(self, view: int, centred: np.ndarray) -> np.ndarray:
-        """Each component's standardised regression prediction from one view."""
-        out = np.empty((len(centred), len(self.regressors_[view])))
-        for c, reg in enumerate(self.regressors_[view]):
-            mean, std = self._standardisers[view][c]
-            out[:, c] = (reg.predict(centred) - mean) / std
-        return out
+        """Each component's regression prediction from one view, whitened."""
+        raw = np.column_stack([r.predict(centred) for r in self.regressors_[view]])
+        mean, matrix = self._whiteners[view]
+        scores: np.ndarray = (raw - mean) @ matrix
+        return scores
