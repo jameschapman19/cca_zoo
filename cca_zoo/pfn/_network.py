@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F  # noqa: N812
+import torch.nn.functional as F
 
 _CLIP = 8.0
 
@@ -77,7 +77,12 @@ class PFNCCANet(nn.Module):
         self, dim: int = 64, heads: int = 4, layers: int = 4, n_outputs: int = 5
     ) -> None:
         super().__init__()
-        self.dim, self.heads, self.layers, self.n_outputs = dim, heads, layers, n_outputs
+        self.dim, self.heads, self.layers, self.n_outputs = (
+            dim,
+            heads,
+            layers,
+            n_outputs,
+        )
         self.value = nn.Linear(1, dim)
         self.view = nn.Embedding(2, dim)
         self.blocks = nn.ModuleList(_Block(dim, heads) for _ in range(layers))
@@ -101,7 +106,7 @@ class PFNCCANet(nn.Module):
         """
         p = x.shape[-1]
         cells = torch.cat([x, y], dim=-1).clamp(-_CLIP, _CLIP)
-        b, n, f = cells.shape
+        b, _, f = cells.shape
         ident = torch.randn(b, 1, f, self.dim, generator=generator) / self.dim**0.5
         which = (torch.arange(f) >= p).long()
         h = self.value(cells[..., None]) + ident + self.view(which)

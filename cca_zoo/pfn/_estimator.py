@@ -21,7 +21,7 @@ from cca_zoo.pfn._network import PFNCCANet, canonical_rotation, standardise
 def _load(path: str | None) -> PFNCCANet:
     """The network in the checkpoint at ``path``, or the bundled one."""
     bundled = resources.files("cca_zoo.pfn").joinpath("pfn_cca.pt")
-    with (bundled.open("rb") if path is None else open(path, "rb")) as file:
+    with bundled.open("rb") if path is None else open(path, "rb") as file:
         checkpoint = torch.load(file, weights_only=True)
     net = PFNCCANet(**checkpoint["config"])
     net.load_state_dict(checkpoint["state"])
@@ -130,7 +130,9 @@ class PFNCCA(BaseModel):
             wx, wy = net(zx, zy, generator)
         wx, wy = wx / sx.transpose(1, 2), wy / sy.transpose(1, 2)
         with torch.no_grad():
-            wx, wy, corr = canonical_rotation(x.double(), y_.double(), wx.double(), wy.double())
+            wx, wy, corr = canonical_rotation(
+                x.double(), y_.double(), wx.double(), wy.double()
+            )
         k = min(self.n_components, wx.shape[-1])
         self.weights_: list[Any] = [wx[0, :, :k].numpy(), wy[0, :, :k].numpy()]
         self.correlations_ = corr[0, :k].numpy()

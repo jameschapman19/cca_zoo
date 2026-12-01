@@ -11,7 +11,9 @@ from cca_zoo.pfn._network import PFNCCANet, standardise
 from cca_zoo.pfn._prior import sample_covariance, sample_data
 
 
-def standardised_covariance(cov: torch.Tensor, x_std: torch.Tensor, y_std: torch.Tensor):
+def standardised_covariance(
+    cov: torch.Tensor, x_std: torch.Tensor, y_std: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Population covariance blocks of the views after dividing by sample stds."""
     std = torch.cat([x_std, y_std], dim=-1).squeeze(-2)
     scaled = cov / (std[:, :, None] * std[:, None, :])
@@ -20,7 +22,11 @@ def standardised_covariance(cov: torch.Tensor, x_std: torch.Tensor, y_std: torch
 
 
 def population_regret(
-    wx: torch.Tensor, wy: torch.Tensor, sxx: torch.Tensor, sxy: torch.Tensor, syy: torch.Tensor
+    wx: torch.Tensor,
+    wy: torch.Tensor,
+    sxx: torch.Tensor,
+    sxy: torch.Tensor,
+    syy: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Excess Eckart-Young loss of ``(wx, wy)`` over the best rank-K pair, and a scale.
 
@@ -88,7 +94,10 @@ def pretrain(
         sched.step()
         running += loss.item()
         if step % log_every == 0:
-            log(f"step {step} loss {running / log_every:.4f} ({time.time() - start:.0f}s)")
+            log(
+                f"step {step} loss {running / log_every:.4f} "
+                f"({time.time() - start:.0f}s)"
+            )
             running = 0.0
     return net
 
@@ -96,7 +105,10 @@ def pretrain(
 def save_checkpoint(net: PFNCCANet, path: str) -> None:
     """Write ``net``'s configuration and weights to ``path``."""
     config = {
-        "dim": net.dim, "heads": net.heads, "layers": net.layers, "n_outputs": net.n_outputs
+        "dim": net.dim,
+        "heads": net.heads,
+        "layers": net.layers,
+        "n_outputs": net.n_outputs,
     }
     torch.save({"config": config, "state": net.state_dict()}, path)
 
@@ -104,14 +116,14 @@ def save_checkpoint(net: PFNCCANet, path: str) -> None:
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="Pretrain the CCA prior-fitted network.")
+    parser = argparse.ArgumentParser(
+        description="Pretrain the CCA prior-fitted network."
+    )
     parser.add_argument("output")
     parser.add_argument("--steps", type=int, default=2000)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
-    trained = pretrain(
-        PFNCCANet(), args.steps, args.batch_size, args.lr, args.seed
-    )
+    trained = pretrain(PFNCCANet(), args.steps, args.batch_size, args.lr, args.seed)
     save_checkpoint(trained, args.output)

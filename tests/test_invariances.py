@@ -63,6 +63,7 @@ _COLUMN_ORDER_EXEMPT = {
     ),
 }
 _UNITS_EXEMPT = {
+    "ACECCA": "its test regressor, ExtraTrees, splits on float32 values",
     "ProbabilisticCCA": _MONTE_CARLO,
     "VariationalBayesCCA": _MONTE_CARLO,
     "ElasticNetCCA": "alpha is an absolute L1 penalty, as in sklearn's ElasticNet",
