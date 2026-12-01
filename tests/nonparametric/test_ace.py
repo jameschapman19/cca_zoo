@@ -1,0 +1,54 @@
+"""ACECCA: alternating regression finds dependence a linear model cannot."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from sklearn.ensemble import ExtraTreesRegressor
+from sklearn.linear_model import LinearRegression
+
+from cca_zoo.linear import RidgeCCA
+from cca_zoo.nonparametric import ACECCA
+
+
+def _quadratic_views(n: int, seed: int = 0) -> list[np.ndarray]:
+    """One view's squared latent against another's cosine of it: no linear link."""
+    rng = np.random.default_rng(seed)
+    z = rng.standard_normal(n)
+    noise = rng.standard_normal((n, 6))
+    return [
+        np.c_[z**2 + 0.3 * noise[:, 0], noise[:, 1:3]],
+        np.c_[np.cos(2 * z) + 0.3 * noise[:, 3], noise[:, 4:6]],
+    ]
+
+
+def _held_out_correlation(model: ACECCA, n: int = 300) -> float:
+    views = _quadratic_views(n)
+    train, test = [v[:200] for v in views], [v[200:] for v in views]
+    a, b = model.fit(train).transform(test)
+    return abs(np.corrcoef(a[:, 0], b[:, 0])[0, 1])
+
+
+def test_a_linear_regressor_is_linear_cca() -> None:
+    """With linear smoothing the alternation is CCA's power iteration."""
+    views = _quadratic_views(300)
+    ace = ACECCA(regressor=LinearRegression(), max_iter=50, tol=1e-9).fit(views)
+    linear = RidgeCCA(1).fit(views)
+    got = [s[:, 0] for s in ace.transform(views)]
+    want = [s[:, 0] for s in linear.transform(views)]
+    for g, w in zip(got, want):
+        assert abs(np.corrcoef(g, w)[0, 1]) > 0.99
+
+
+def test_a_flexible_regressor_finds_the_nonlinear_link() -> None:
+    """Held-out correlation far beyond what any linear projection gives."""
+    flexible = ACECCA(regressor=ExtraTreesRegressor(50, min_samples_leaf=5))
+    assert _held_out_correlation(flexible) > 0.7
+    assert _held_out_correlation(ACECCA(regressor=LinearRegression())) < 0.4
+
+
+@pytest.mark.slow
+def test_tabdpt_is_the_default_smoother() -> None:
+    """The open-weight foundation model finds the link with no regressor given."""
+    pytest.importorskip("tabdpt")
+    assert _held_out_correlation(ACECCA(max_iter=2)) > 0.7

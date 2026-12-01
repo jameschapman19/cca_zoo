@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 from numbers import Integral, Real
 from typing import Any, ClassVar
 
 import numpy as np
 from numpy.typing import ArrayLike
-from sklearn.base import RegressorMixin, clone
+from sklearn.base import BaseEstimator, RegressorMixin, clone
 from sklearn.model_selection import KFold, cross_val_predict
 from sklearn.utils._param_validation import HasMethods, Interval
 
@@ -17,16 +18,58 @@ from cca_zoo._utils._param_constraints import RANDOM_STATE
 from cca_zoo.linear import RidgeCCA
 
 
-def _default_regressor() -> Any:
-    """TabPFN's regressor, which needs the ``tabpfn`` package and its licence token."""
-    try:
-        from tabpfn import TabPFNRegressor
-    except ImportError as error:
+class TabDPTSmoother(RegressorMixin, BaseEstimator):
+    """TabDPT, the open-weight tabular foundation model, as a scikit-learn regressor.
+
+    Fitting hands the rows to the pretrained transformer as context; prediction
+    is one forward pass per ensemble member. Needs ``pip install tabdpt``; the
+    Apache-2.0 weights are downloaded from the Hugging Face Hub on first use.
+
+    Args:
+        n_ensembles: Forward passes averaged per prediction, each with its own
+            preprocessing of the context. Default is 2.
+        context_size: Rows used as context; None uses the library default.
+        seed: Seed of the ensemble's preprocessing. Default is 0.
+
+    References:
+        Ma, J., et al. (2024). TabDPT: Scaling tabular foundation models.
+        arXiv:2410.18164.
+    """
+
+    def __init__(
+        self, n_ensembles: int = 2, context_size: int | None = None, seed: int = 0
+    ) -> None:
+        self.n_ensembles = n_ensembles
+        self.context_size = context_size
+        self.seed = seed
+
+    def fit(self, X: np.ndarray, y: np.ndarray) -> TabDPTSmoother:
+        """Hand ``X`` and ``y`` to the model as its context."""
+        from tabdpt import TabDPTRegressor
+
+        self.model_ = TabDPTRegressor(device="cpu", compile=False, verbose=False)
+        self.model_.fit(X, y)
+        return self
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        """Predictions for ``X`` given the context."""
+        predicted: np.ndarray = self.model_.predict(
+            X,
+            n_ensembles=self.n_ensembles,
+            context_size=self.context_size,
+            seed=self.seed,
+        )
+        return predicted
+
+
+def _default_regressor() -> TabDPTSmoother:
+    """TabDPT, which needs the ``tabdpt`` package."""
+    if importlib.util.find_spec("tabdpt") is None:
         raise ImportError(
-            "ACECCA's default regressor needs tabpfn: pip install tabpfn. "
+            "ACECCA's default regressor needs tabdpt: pip install tabdpt. "
             "Or pass any scikit-learn regressor as `regressor`."
-        ) from error
-    return TabPFNRegressor(device="cpu", n_estimators=1)
+        )
+    return TabDPTSmoother()
 
 
 def _standardise(
@@ -56,7 +99,7 @@ class ACECCA(BaseModel):
     orthogonal to the earlier ones in the training scores.
 
     The regressor is the smoother, so a pretrained tabular foundation model
-    such as TabPFN can be used with no fitting beyond handing it the training
+    such as TabDPT can be used with no fitting beyond handing it the training
     rows as context. Predictions used in the iteration are cross-fitted, since
     in-sample ones would inflate the correlation.
 
@@ -64,8 +107,8 @@ class ACECCA(BaseModel):
         n_components: Number of latent dimensions. Default is 1.
         center: Whether to centre each view. Default is True.
         regressor: A scikit-learn regressor, cloned for each fit. None uses
-            ``tabpfn.TabPFNRegressor`` on the CPU, which needs the ``tabpfn``
-            package and a licence token (``TABPFN_TOKEN``).
+            :class:`TabDPTSmoother`, the open-weight TabDPT tabular foundation
+            model on the CPU, which needs ``pip install tabdpt``.
         n_splits: Folds of the cross-fitted predictions. Default is 5.
         max_iter: Maximum alternations per component. Default is 10.
         tol: Stop when the correlation changes by less than this. Default is 1e-3.
