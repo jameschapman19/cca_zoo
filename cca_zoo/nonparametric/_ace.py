@@ -159,8 +159,8 @@ class ACECCA(BaseModel):
 
     The regressor is the smoother, so a pretrained tabular foundation model
     such as Kumo Tabular or TabDPT can be used with no fitting beyond handing
-    it the training rows as context. Predictions used in the iteration are cross-fitted, since
-    in-sample ones would inflate the correlation.
+    it the training rows as context. Predictions used in the iteration are
+    cross-fitted, since in-sample ones would inflate the correlation.
 
     Args:
         n_components: Number of latent dimensions. Default is 1.
