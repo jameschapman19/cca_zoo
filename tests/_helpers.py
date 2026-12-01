@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.ensemble import ExtraTreesRegressor
 
 from cca_zoo._base import BaseModel
 from cca_zoo.datasets import make_joint_data
@@ -29,6 +30,10 @@ SLOW_MODULES = {"cca_zoo.tree", "cca_zoo.probabilistic"}
 
 # Constructor arguments that keep each fit small; other models use defaults.
 _FAST: dict[str, dict[str, Any]] = {
+    "ACECCA": {
+        "regressor": ExtraTreesRegressor(10, min_samples_leaf=3, random_state=0),
+        "max_iter": 3,
+    },
     "ProbabilisticCCA": {"n_warmup": 10, "n_posterior_samples": 10},
     "VariationalBayesCCA": {"n_iter": 20, "n_posterior_samples": 10},
     "GFA": {"max_iter": 50, "n_posterior_samples": 10},

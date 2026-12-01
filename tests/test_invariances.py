@@ -28,6 +28,7 @@ _RANDOM_TREES = "a random start and row and column subsampling: seeds alone diff
 _MONTE_CARLO = "its posterior is estimated by sampling"
 _SHRINKAGE = "shrinkage=0.1 blends towards PLS, which depends on units"
 _RANDOM_SUBSETS = "it fits random subsets of the rows"
+_FOLDS = "its cross-fitting folds and its regressor's seed follow the rows"
 _STOCHASTIC = {
     "XGBoostCCA": _RANDOM_TREES,
     "LightGBMCCA": _RANDOM_TREES,
@@ -37,6 +38,7 @@ _STOCHASTIC = {
 }
 _STACKING_EXEMPT = {
     **_STOCHASTIC,
+    "ACECCA": _FOLDS,
     "ManifoldCCA": "a duplicated sample is its copy's nearest neighbour",
     "MARSCCA": "earth's minspan and endspan grow with the number of samples",
     "SAR": "BIC's penalty grows with log(n)",
@@ -46,11 +48,13 @@ _STACKING_EXEMPT = {
 }
 _ROW_ORDER_EXEMPT = {
     **_STOCHASTIC,
+    "ACECCA": _FOLDS,
     "RANSACCCA": _RANDOM_SUBSETS,
     "TrimmedCCA": _RANDOM_SUBSETS,
 }
 _COLUMN_ORDER_EXEMPT = {
     **_STOCHASTIC,
+    "ACECCA": "its regressor draws random splits by feature position",
     "ProjectionPursuitCCA": "each feature's random start weight follows its position",
     "StochasticCCAEY": "each feature's random start weight follows its position",
     "ElasticNetCCA": (

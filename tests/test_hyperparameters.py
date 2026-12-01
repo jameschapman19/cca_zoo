@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from sklearn.ensemble import ExtraTreesRegressor
 from sklearn.gaussian_process.kernels import RBF
 
 from cca_zoo._base import BaseModel
@@ -46,6 +47,10 @@ _MODEL_SOLVER = {
 # The model under test is fitted with these, so each parameter has a setting
 # in which it acts.
 _BASE: dict[str, dict[str, Any]] = {
+    "ACECCA": {
+        "regressor": ExtraTreesRegressor(10, min_samples_leaf=3, random_state=0),
+        "max_iter": 3,
+    },
     "GRCCA": {"shrinkage": 0.5, "feature_groups": [np.arange(6) % 2, np.arange(5) % 2]},
     "IPLSCCA": {"alpha": 0.05},
     "ProjectionPursuitCCA": {"n_init": 1, "max_iter": 20},
@@ -110,6 +115,10 @@ _ALTERNATIVE: dict[str, Any] = {
     "positive": "flip",
 }
 _MODEL_ALTERNATIVE: dict[tuple[str, str], Any] = {
+    ("ACECCA", "regressor"): ExtraTreesRegressor(
+        10, min_samples_leaf=20, random_state=0
+    ),
+    ("ACECCA", "n_splits"): 3,
     ("GRCCA", "shrinkage"): 0.9,
     ("GaussianProcessCCA", "kernel"): RBF(0.3),
     ("MARSCCA", "degree"): 2,

@@ -16,6 +16,7 @@ from numbers import Integral
 import numpy as np
 import pytest
 import skops.io
+from sklearn.ensemble import ExtraTreesRegressor
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.utils._param_validation import InvalidParameterError
 
@@ -30,7 +31,7 @@ from tests._helpers import (
     model_params,
 )
 
-_TWO_VIEW_ONLY = {"CCA", "RidgeCCA", "PLS", "CCAR3", "ECCA"}
+_TWO_VIEW_ONLY = {"ACECCA", "CCA", "RidgeCCA", "PLS", "CCAR3", "ECCA"}
 
 
 def _views(
@@ -108,7 +109,7 @@ def test_n_components_beyond_the_narrowest_view_raises(cls: type[BaseModel]) -> 
 def test_every_parameter_is_validated(cls: type[BaseModel]) -> None:
     """Each constructor parameter has a constraint that a nonsense value fails."""
     model = make_model(cls)
-    for name in model.get_params():
+    for name in model.get_params(deep=False):
         invalid = make_model(cls).set_params(**{name: object()})
         with pytest.raises(InvalidParameterError, match=name):
             fit(invalid, _views(0))
@@ -116,6 +117,9 @@ def test_every_parameter_is_validated(cls: type[BaseModel]) -> None:
 
 # Settings for the models whose quick test settings are too short to converge.
 _ADEQUATE = {
+    "ACECCA": {
+        "regressor": ExtraTreesRegressor(50, min_samples_leaf=3, random_state=0)
+    },
     "ProbabilisticCCA": {"n_warmup": 100, "n_posterior_samples": 100},
     "XGBoostCCA": {"n_estimators": 50},
     "LightGBMCCA": {"n_estimators": 50},
@@ -182,7 +186,14 @@ def test_refit_leaves_no_stale_state(cls: type[BaseModel]) -> None:
 
 # Out-of-sample kernel and manifold embeddings are built from the training rows;
 # GaussianProcessCCA uses every row as an inducing point by default.
-_KEEPS_TRAINING_VIEWS = {"KCCA", "KGCCA", "KTCCA", "ManifoldCCA", "GaussianProcessCCA"}
+_KEEPS_TRAINING_VIEWS = {
+    "ACECCA",
+    "KCCA",
+    "KGCCA",
+    "KTCCA",
+    "ManifoldCCA",
+    "GaussianProcessCCA",
+}
 
 
 def _arrays(obj: object, seen: set[int]) -> list[np.ndarray]:
