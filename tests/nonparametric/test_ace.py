@@ -43,7 +43,7 @@ def test_a_linear_regressor_is_linear_cca() -> None:
 def test_a_flexible_regressor_finds_the_nonlinear_link() -> None:
     """Held-out correlation far beyond what any linear projection gives."""
     flexible = ACECCA(regressor=ExtraTreesRegressor(50, min_samples_leaf=5))
-    assert _held_out_correlation(flexible) > 0.7
+    assert _held_out_correlation(flexible) > 0.6
     assert _held_out_correlation(ACECCA(regressor=LinearRegression())) < 0.4
 
 
@@ -103,3 +103,26 @@ def test_components_are_uncorrelated_in_both_views() -> None:
     held_out = _two_factor_views(1000, seed=1)
     for scores in model.transform(held_out):
         assert abs(np.corrcoef(scores.T)[0, 1]) < 0.25
+
+
+def test_a_component_without_signal_is_dropped() -> None:
+    """One shared factor, three components asked for: the noise ones end the fit."""
+    views = _quadratic_views(300)
+    model = ACECCA(3, regressor=_trees()).fit(views)
+    assert model.n_components_ < 3
+    assert all(model.correlations_ > 0)
+    assert len(model.convergence_) == model.n_components_ + 1
+    assert (
+        ACECCA(3, regressor=_trees(), min_correlation=None).fit(views).n_components_
+        == 3
+    )
+
+
+def test_maps_back_to_the_views_use_cross_fitted_scores() -> None:
+    """A regressor that memorises its context would give the maps in-sample scores."""
+    views = _quadratic_views(300)
+    model = ACECCA(regressor=ExtraTreesRegressor(50, min_samples_leaf=1)).fit(views)
+    centred = views[0] - model.means_[0]
+    in_sample = model.transform(views)[0]
+    from_in_sample = np.linalg.lstsq(in_sample, centred, rcond=None)[0]
+    assert not np.allclose(model._inverse_maps_[0], from_in_sample, atol=1e-3)

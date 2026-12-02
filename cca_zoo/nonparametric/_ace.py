@@ -185,16 +185,23 @@ class ACECCA(BaseModel):
         n_splits: Folds of the cross-fitted predictions. Default is 5.
         max_iter: Maximum alternations per component. Default is 10.
         tol: Stop when the correlation changes by less than this. Default is 1e-3.
+        min_correlation: A component after the first whose cross-fitted
+            correlation is at most this ends the fit, and it and every later
+            one is dropped: a component with no shared signal drifts to a
+            negative cross-fitted correlation. None keeps all
+            ``n_components``. Default is 0.
         random_state: Seed for the folds. Default is 0.
 
     Attributes:
-        correlations_: Cross-fitted canonical correlation of each component.
+        correlations_: Cross-fitted canonical correlation of each kept
+            component.
         cross_covariance_: Cross-covariance of the two views' cross-fitted
             scores, shape (n_components, n_components). Both views' scores are
             uncorrelated across components, so off-diagonal entries show how
             far the components are from jointly orthogonal.
-        convergence_: One array per component, its cross-fitted correlation
-            after each alternation, to see whether it settled.
+        convergence_: One array per component tried, its correlation after each
+            alternation, to see whether it settled. Includes the dropped
+            component that ended the fit, if any.
         n_iter_: Most alternations used by any component.
 
     References:
@@ -218,6 +225,7 @@ class ACECCA(BaseModel):
         "n_splits": [Interval(Integral, 2, None, closed="left")],
         "max_iter": [Interval(Integral, 1, None, closed="left")],
         "tol": [Interval(Real, 0, None, closed="left")],
+        "min_correlation": [Interval(Real, -1, 1, closed="both"), None],
         "random_state": RANDOM_STATE,
     }
     _components_bounded_by_features: ClassVar[bool] = False
@@ -231,6 +239,7 @@ class ACECCA(BaseModel):
         n_splits: int = 5,
         max_iter: int = 10,
         tol: float = 1e-3,
+        min_correlation: float | None = 0.0,
         random_state: int | np.random.RandomState | None = 0,
     ) -> None:
         super().__init__(n_components=n_components, center=center)
@@ -238,6 +247,7 @@ class ACECCA(BaseModel):
         self.n_splits = n_splits
         self.max_iter = max_iter
         self.tol = tol
+        self.min_correlation = min_correlation
         self.random_state = random_state
 
     def _smooth(self, base: Any, X: np.ndarray, target: np.ndarray) -> np.ndarray:
@@ -300,6 +310,12 @@ class ACECCA(BaseModel):
                 converged = False
             n_iter = max(n_iter, iteration)
             self.convergence_.append(np.array(history))
+            if (
+                c > 0
+                and self.min_correlation is not None
+                and history[-1] <= self.min_correlation
+            ):
+                break
             for i, (view, target, cross_fitted) in enumerate(
                 ((X, v, from_x), (Y, u, from_y))
             ):
@@ -321,11 +337,20 @@ class ACECCA(BaseModel):
         ]
         self.cross_covariance_ = scores[0].T @ scores[1] / (len(X) - 1)
         self.correlations_ = np.diag(self.cross_covariance_).copy()
+        # The maps back to the views are fitted on the cross-fitted scores: a
+        # regressor given a training row as context would return its own target.
+        self._training = [
+            (view, score) for view, score in zip(centred, scores, strict=True)
+        ]
         self._fit_maps_and_importances(centred)
+        del self._training
         return self
 
     def _transform_view(self, view: int, centred: np.ndarray) -> np.ndarray:
         """Each component's regression prediction from one view, whitened."""
+        training = getattr(self, "_training", None)
+        if training is not None and centred is training[view][0]:
+            return training[view][1]
         raw = np.column_stack([r.predict(centred) for r in self.regressors_[view]])
         mean, matrix = self._whiteners[view]
         scores: np.ndarray = (raw - mean) @ matrix
