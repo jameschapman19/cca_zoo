@@ -1,7 +1,9 @@
-"""Prior-fitted networks for CCA; requires the ``deep`` extra."""
+"""Prior-fitted CCA: Kumo Tabular fine-tuned on synthetic two-view tasks.
 
-from cca_zoo.pfn._estimator import PFNCCA
-from cca_zoo.pfn._network import PFNCCANet
-from cca_zoo.pfn._train import pretrain, save_checkpoint
+Requires the ``kumo`` extra (``structured-data-models``).
+"""
 
-__all__ = ["PFNCCA", "PFNCCANet", "pretrain", "save_checkpoint"]
+from cca_zoo.pfn._kumo_cca import KumoCCA, fine_tune, ordered_ey_loss
+from cca_zoo.pfn._scm_prior import CCATaskSampler
+
+__all__ = ["CCATaskSampler", "KumoCCA", "fine_tune", "ordered_ey_loss"]
