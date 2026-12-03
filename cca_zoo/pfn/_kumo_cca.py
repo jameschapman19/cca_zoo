@@ -131,7 +131,7 @@ def fine_tune(
     log: Callable[[str], None] = print,
     log_every: int = 10,
 ) -> KumoCCA:
-    """Fine-tune on ``sampler``'s tasks; pretrained parts thaw after ``freeze_steps``."""
+    """Fine-tune on ``sampler``'s tasks; the pretrained parts thaw later."""
     g = torch.Generator().manual_seed(seed)
     new = {id(p) for p in model.new_parameters()}
     old = [p for p in model.parameters() if id(p) not in new]
