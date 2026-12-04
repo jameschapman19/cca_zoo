@@ -116,12 +116,16 @@ def fine_tune(
     head_lr: float = 1e-3,
     encoder_lr: float = 1e-5,
     freeze_steps: int = 20,
+    decay: bool = True,
     seed: int = 0,
     validate: Callable[[KumoDCCA], str] | None = None,
     validate_every: int = 20,
     log: Callable[[str], None] = print,
 ) -> KumoDCCA:
-    """Train for held-out correlation; ``validate`` returns a line to log."""
+    """Train for held-out correlation; ``validate`` returns a line to log.
+
+    With ``decay`` the learning rates follow a cosine to zero over ``steps``.
+    """
     g = torch.Generator().manual_seed(seed)
     encoder = [*model.row_embedding.parameters(), *model.row_project.parameters()]
     opt = torch.optim.AdamW(
@@ -130,6 +134,9 @@ def fine_tune(
             {"params": encoder, "lr": encoder_lr},
         ],
         weight_decay=0.01,
+    )
+    schedule = (
+        torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps) if decay else None
     )
     running = 0.0
     for step in range(1, steps + 1):
@@ -146,6 +153,8 @@ def fine_tune(
             running += loss.item()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
+        if schedule is not None:
+            schedule.step()
         if step % validate_every == 0:
             model.eval()
             line = "" if validate is None else validate(model)
