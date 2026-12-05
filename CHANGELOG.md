@@ -14,6 +14,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
   scikit-learn regressor is the smoother. The default is NVIDIA's open-weight Kumo Tabular
   (small), installed with `pip install cca-zoo[kumo]`; `TabDPTSmoother` (Apache-2.0,
   `cca-zoo[tabdpt]`) is the alternative. Both fit by passing the training rows as context.
+- `ConditionalExpectationCCA`, nonparametric two-view CCA from one cross-fitted regression
+  of every column of one view on the other. The directions solve a generalised eigenproblem,
+  so all components come at once, uncorrelated and ordered, with no alternation. The
+  smoothed view enters nonlinearly through the regressor and the other linearly, with its
+  weights in `linear_weights_`; `smoothed_view="auto"` fits both ways and keeps the stronger.
+  Regressors without multi-output support are fitted per column.
 - `LeJEPA(unbiased=True)` uses an unbiased estimate of SIGReg's squared characteristic-function
   error, dropping the `i = j` terms of the empirical characteristic function's squared
   modulus. The default plug-in statistic, which the reference implementation uses, has

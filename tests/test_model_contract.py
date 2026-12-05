@@ -31,7 +31,15 @@ from tests._helpers import (
     model_params,
 )
 
-_TWO_VIEW_ONLY = {"ACECCA", "CCA", "RidgeCCA", "PLS", "CCAR3", "ECCA"}
+_TWO_VIEW_ONLY = {
+    "ACECCA",
+    "ConditionalExpectationCCA",
+    "CCA",
+    "RidgeCCA",
+    "PLS",
+    "CCAR3",
+    "ECCA",
+}
 
 
 def _views(
@@ -118,6 +126,9 @@ def test_every_parameter_is_validated(cls: type[BaseModel]) -> None:
 # Settings for the models whose quick test settings are too short to converge.
 _ADEQUATE = {
     "ACECCA": {
+        "regressor": ExtraTreesRegressor(50, min_samples_leaf=3, random_state=0)
+    },
+    "ConditionalExpectationCCA": {
         "regressor": ExtraTreesRegressor(50, min_samples_leaf=3, random_state=0)
     },
     "ProbabilisticCCA": {"n_warmup": 100, "n_posterior_samples": 100},

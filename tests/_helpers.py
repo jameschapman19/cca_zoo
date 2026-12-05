@@ -34,6 +34,9 @@ _FAST: dict[str, dict[str, Any]] = {
         "regressor": ExtraTreesRegressor(10, min_samples_leaf=3, random_state=0),
         "max_iter": 3,
     },
+    "ConditionalExpectationCCA": {
+        "regressor": ExtraTreesRegressor(10, min_samples_leaf=3, random_state=0)
+    },
     "ProbabilisticCCA": {"n_warmup": 10, "n_posterior_samples": 10},
     "VariationalBayesCCA": {"n_iter": 20, "n_posterior_samples": 10},
     "GFA": {"max_iter": 50, "n_posterior_samples": 10},

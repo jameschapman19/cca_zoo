@@ -39,6 +39,7 @@ _STOCHASTIC = {
 _STACKING_EXEMPT = {
     **_STOCHASTIC,
     "ACECCA": _FOLDS,
+    "ConditionalExpectationCCA": _FOLDS,
     "ManifoldCCA": "a duplicated sample is its copy's nearest neighbour",
     "MARSCCA": "earth's minspan and endspan grow with the number of samples",
     "SAR": "BIC's penalty grows with log(n)",
@@ -49,12 +50,14 @@ _STACKING_EXEMPT = {
 _ROW_ORDER_EXEMPT = {
     **_STOCHASTIC,
     "ACECCA": _FOLDS,
+    "ConditionalExpectationCCA": _FOLDS,
     "RANSACCCA": _RANDOM_SUBSETS,
     "TrimmedCCA": _RANDOM_SUBSETS,
 }
 _COLUMN_ORDER_EXEMPT = {
     **_STOCHASTIC,
     "ACECCA": "its regressor draws random splits by feature position",
+    "ConditionalExpectationCCA": "its regressor draws random splits by feature position",
     "ProjectionPursuitCCA": "each feature's random start weight follows its position",
     "StochasticCCAEY": "each feature's random start weight follows its position",
     "ElasticNetCCA": (
@@ -64,6 +67,7 @@ _COLUMN_ORDER_EXEMPT = {
 }
 _UNITS_EXEMPT = {
     "ACECCA": "its test regressor, ExtraTrees, splits on float32 values",
+    "ConditionalExpectationCCA": "its test regressor, ExtraTrees, splits on float32 values",
     "ProbabilisticCCA": _MONTE_CARLO,
     "VariationalBayesCCA": _MONTE_CARLO,
     "ElasticNetCCA": "alpha is an absolute L1 penalty, as in sklearn's ElasticNet",

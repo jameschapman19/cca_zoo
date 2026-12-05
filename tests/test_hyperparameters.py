@@ -51,6 +51,9 @@ _BASE: dict[str, dict[str, Any]] = {
         "regressor": ExtraTreesRegressor(10, min_samples_leaf=3, random_state=0),
         "max_iter": 3,
     },
+    "ConditionalExpectationCCA": {
+        "regressor": ExtraTreesRegressor(10, min_samples_leaf=3, random_state=0)
+    },
     "GRCCA": {"shrinkage": 0.5, "feature_groups": [np.arange(6) % 2, np.arange(5) % 2]},
     "IPLSCCA": {"alpha": 0.05},
     "ProjectionPursuitCCA": {"n_init": 1, "max_iter": 20},
@@ -68,6 +71,7 @@ _BASE: dict[str, dict[str, Any]] = {
 # A parameter that acts only alongside another: the setting it needs.
 _WITH: dict[tuple[str, str], dict[str, Any]] = {
     ("ACECCA", "min_correlation"): {"n_components": 3},
+    ("ConditionalExpectationCCA", "min_correlation"): {"n_components": 3},
     ("ManifoldCCA", "reg"): {"method": "lle"},
     ("ManifoldCCA", "gamma"): {"affinity": "rbf"},
 }
@@ -121,6 +125,12 @@ _MODEL_ALTERNATIVE: dict[tuple[str, str], Any] = {
     ),
     ("ACECCA", "n_splits"): 3,
     ("ACECCA", "min_correlation"): 0.99,
+    ("ConditionalExpectationCCA", "regressor"): ExtraTreesRegressor(
+        10, min_samples_leaf=20, random_state=0
+    ),
+    ("ConditionalExpectationCCA", "n_splits"): 3,
+    ("ConditionalExpectationCCA", "min_correlation"): 0.99,
+    ("ConditionalExpectationCCA", "smoothed_view"): 0,
     ("GRCCA", "shrinkage"): 0.9,
     ("GaussianProcessCCA", "kernel"): RBF(0.3),
     ("MARSCCA", "degree"): 2,

@@ -8,6 +8,10 @@ Kernel- and graph-based nonparametric CCA methods.
 
 ---
 
+::: cca_zoo.nonparametric.ConditionalExpectationCCA
+
+---
+
 ::: cca_zoo.nonparametric.TabDPTSmoother
 
 ---

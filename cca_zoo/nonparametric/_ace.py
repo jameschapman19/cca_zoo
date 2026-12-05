@@ -120,11 +120,11 @@ class KumoSmoother(RegressorMixin, BaseEstimator):
         return predicted
 
 
-def _default_regressor() -> KumoSmoother:
+def _default_regressor(owner: str) -> KumoSmoother:
     """Kumo Tabular (small), which needs the ``structured-data-models`` package."""
     if importlib.util.find_spec("sdm") is None:
         raise ImportError(
-            "ACECCA's default regressor needs structured-data-models: "
+            f"{owner}'s default regressor needs structured-data-models: "
             "pip install structured-data-models. Or pass any scikit-learn "
             "regressor as `regressor`."
         )
@@ -281,7 +281,11 @@ class ACECCA(BaseModel):
                 f"n_splits={self.n_splits} must be at most the number of "
                 f"samples, {self.n_samples_}."
             )
-        base = self.regressor if self.regressor is not None else _default_regressor()
+        base = (
+            self.regressor
+            if self.regressor is not None
+            else _default_regressor(type(self).__name__)
+        )
         X, Y = centred
         # Start from the linear canonical variates, which are unit-free.
         scaled = [v / np.where(v.std(axis=0) > 0, v.std(axis=0), 1.0) for v in (X, Y)]
