@@ -298,7 +298,7 @@ def train(args: argparse.Namespace) -> CCAPFN:
         model.load_state_dict(state["model"])
         done = state["step"]
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
-    warmup = min(500, args.steps // 10)
+    warmup = max(1, min(500, args.steps // 10))
     schedule = torch.optim.lr_scheduler.LambdaLR(
         opt,
         lambda s: (
