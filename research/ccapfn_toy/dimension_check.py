@@ -122,9 +122,9 @@ def plot(results: dict, names: list[str], out: Path) -> None:
     ax.set(
         ylim=(0, 1.1),
         ylabel="R² of the score on the row's X",
-        title=f"How linear the scores are (8 + 8, {SIZES[-1]} rows)",
+        title=f"Linearity of the scores, 8 + 8, {SIZES[-1]} rows",
     )
-    ax.legend(frameon=False, fontsize=9, loc="lower left")
+    ax.legend(frameon=False, fontsize=9, loc="upper right")
     for ax in axes:
         ax.spines[["top", "right"]].set_visible(False)
         ax.grid(axis="y", c=grid, lw=0.8)
