@@ -255,7 +255,10 @@ def main() -> None:
     state = torch.load(args.checkpoint, map_location="cpu")
     trained = state["args"]
     model = CCAPFN(
-        trained["d"], trained["layers"], trained["heads"], trained.get("head", "free")
+        trained["d"],
+        trained["layers"],
+        trained["heads"],
+        head=trained.get("head", "free"),
     )
     model.load_state_dict(state["model"])
     model.eval()

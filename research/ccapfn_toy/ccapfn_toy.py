@@ -117,7 +117,7 @@ class CCAPFN(nn.Module):
     """Joint-table transformer with a score head and a spectrum head."""
 
     def __init__(
-        self, d: int = 128, layers: int = 6, heads: int = 4, head: str = "linear"
+        self, d: int = 128, layers: int = 6, heads: int = 4, *, head: str
     ) -> None:
         super().__init__()
         self.head = head
@@ -313,7 +313,7 @@ def train(args: argparse.Namespace) -> CCAPFN:
         for key in ("d", "layers", "heads"):
             setattr(args, key, state["args"][key])
         args.head = state["args"].get("head", "free")  # older runs had no option
-    model = CCAPFN(args.d, args.layers, args.heads, args.head).to(device)
+    model = CCAPFN(args.d, args.layers, args.heads, head=args.head).to(device)
     done = 0
     if state:
         model.load_state_dict(state["model"])
