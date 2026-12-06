@@ -288,7 +288,15 @@ def batch_shape(g: torch.Generator) -> tuple[int, int, int]:
 def train(args: argparse.Namespace) -> CCAPFN:
     """Fit the model on freshly sampled tasks, checkpointing as it goes."""
     device = torch.device(args.device)
+    state = torch.load(args.resume, map_location=device) if args.resume else None
+    if state:  # the architecture comes from the checkpoint
+        for key in ("d", "layers", "heads"):
+            setattr(args, key, state["args"][key])
     model = CCAPFN(args.d, args.layers, args.heads).to(device)
+    done = 0
+    if state:
+        model.load_state_dict(state["model"])
+        done = state["step"]
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
     warmup = min(500, args.steps // 10)
     schedule = torch.optim.lr_scheduler.LambdaLR(
@@ -312,7 +320,8 @@ def train(args: argparse.Namespace) -> CCAPFN:
         u, v, quantiles, logits = model(
             x[:, :n], y[:, :n], x[:, n : n + m], y[:, n : n + m]
         )
-        score = (warmup_loss if step <= args.score_warmup else ordered_ey_loss)(u, v)
+        warming = done + step <= args.score_warmup
+        score = (warmup_loss if warming else ordered_ey_loss)(u, v)
         spectrum = spectrum_loss(quantiles, logits, rho, exists)
         loss = score + args.spectrum_weight * spectrum
         opt.zero_grad(set_to_none=True)
@@ -320,20 +329,24 @@ def train(args: argparse.Namespace) -> CCAPFN:
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
         schedule.step()
-        if step % args.log_every == 0 or step == args.steps:
+        minutes = (time.time() - start) / 60
+        last = step == args.steps or minutes > args.max_minutes
+        if step % args.log_every == 0 or last:
             entry = {
-                "step": step,
+                "step": done + step,
                 "score_loss": float(score.detach()),
                 "spectrum_loss": float(spectrum.detach()),
-                "minutes": (time.time() - start) / 60,
+                "minutes": minutes,
             }
             log.append(entry)
             print(json.dumps(entry), flush=True)
-        if step % args.save_every == 0 or step == args.steps:
+        if step % args.save_every == 0 or last:
             torch.save(
-                {"model": model.state_dict(), "args": vars(args), "step": step},
+                {"model": model.state_dict(), "args": vars(args), "step": done + step},
                 out / "ccapfn.pt",
             )
+        if last:
+            break
     (out / "train_log.json").write_text(json.dumps(log))
     return model
 
@@ -522,6 +535,16 @@ def main() -> None:
         type=int,
         default=1000,
         help="steps on the scale-free warm-up loss before the EY loss",
+    )
+    parser.add_argument(
+        "--resume",
+        help="checkpoint to continue from, with a fresh optimiser and schedule",
+    )
+    parser.add_argument(
+        "--max-minutes",
+        type=float,
+        default=math.inf,
+        help="stop training after this long and go on to evaluation",
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--log-every", type=int, default=100)
