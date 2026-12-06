@@ -181,20 +181,51 @@ def _monotone(raw: torch.Tensor) -> torch.Tensor:
 # ---------------------------------------------------------------- losses
 
 
+def _moments(
+    u: torch.Tensor, v: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Cross- and within-view covariances of (b, m, k) score batches."""
+    u, v = u - u.mean(1, keepdim=True), v - v.mean(1, keepdim=True)
+    m = u.shape[1] - 1
+    return u.mT @ v / m, u.mT @ u / m, v.mT @ v / m
+
+
 def ordered_ey_loss(u: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     """Eckart-Young CCA loss averaged over nested prefixes of components; batched.
 
-    Scores are standardised over each task's query rows first: canonical scores
-    are only defined up to scale, and unscaled scores start at the loss's
-    saddle point at zero.
+    ``-2 tr(Cuv) + tr(Cuu Cvv)`` equals ``||A B^T - S||^2 - ||S||^2`` in whitened
+    coordinates, with S the cross-covariance, so its minimum, ``-sum(rho_i^2)``,
+    is at the canonical subspace, each pair scaled so its covariance is rho_i.
+    The nested prefixes order the components. All-zero scores are a saddle.
     """
-    u = (u - u.mean(1, keepdim=True)) / (u.std(1, keepdim=True) + 1e-6)
-    v = (v - v.mean(1, keepdim=True)) / (v.std(1, keepdim=True) + 1e-6)
-    m = u.shape[1] - 1
-    cuv, cuu, cvv = u.mT @ v / m, u.mT @ u / m, v.mT @ v / m
+    cuv, cuu, cvv = _moments(u, v)
     losses = [
         -2 * torch.diagonal(cuv[:, :j, :j], dim1=1, dim2=2).sum(-1)
         + (cuu[:, :j, :j] * cvv[:, :j, :j]).sum((-1, -2))
+        for j in range(1, u.shape[2] + 1)
+    ]
+    return torch.stack(losses).mean()
+
+
+def warmup_loss(u: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    """Scale-free stand-in for the EY loss, used first to move off its saddle.
+
+    On standardised scores: minus twice the summed correlations, plus half the
+    squared within-view correlations between components, over nested prefixes.
+    Squaring the penalty leaves no degenerate optimum in which a later
+    component copies an earlier one with its sign flipped in one view.
+    """
+    cuv, cuu, cvv = _moments(u, v)
+    su = torch.diagonal(cuu, dim1=1, dim2=2).clamp_min(1e-12).sqrt()
+    sv = torch.diagonal(cvv, dim1=1, dim2=2).clamp_min(1e-12).sqrt()
+    ruv = cuv / (su[:, :, None] * sv[:, None, :])
+    ruu = cuu / (su[:, :, None] * su[:, None, :])
+    rvv = cvv / (sv[:, :, None] * sv[:, None, :])
+    off = 1 - torch.eye(u.shape[2], device=u.device)
+    losses = [
+        -2 * torch.diagonal(ruv[:, :j, :j], dim1=1, dim2=2).sum(-1)
+        + 0.5
+        * ((ruu[:, :j, :j] ** 2 + rvv[:, :j, :j] ** 2) * off[:j, :j]).sum((-1, -2))
         for j in range(1, u.shape[2] + 1)
     ]
     return torch.stack(losses).mean()
@@ -281,7 +312,7 @@ def train(args: argparse.Namespace) -> CCAPFN:
         u, v, quantiles, logits = model(
             x[:, :n], y[:, :n], x[:, n : n + m], y[:, n : n + m]
         )
-        score = ordered_ey_loss(u, v)
+        score = (warmup_loss if step <= args.score_warmup else ordered_ey_loss)(u, v)
         spectrum = spectrum_loss(quantiles, logits, rho, exists)
         loss = score + args.spectrum_weight * spectrum
         opt.zero_grad(set_to_none=True)
@@ -336,6 +367,9 @@ def evaluate(model: CCAPFN, args: argparse.Namespace) -> dict:
         entry = {
             "rho1": rho[:, 0].tolist(),
             "pfn_heldout1": column_correlations(u, v)[:, 0].tolist(),
+            "pfn_heldout2": column_correlations(u, v)[:, 1].tolist(),
+            "pfn_u1_u2": column_correlations(u[..., :1], u[..., 1:2])[:, 0].tolist(),
+            "rho2": rho[:, 1].tolist(),
             "pfn_q": quantiles[:, 0].tolist(),
             "pfn_p_real": torch.sigmoid(logits).tolist(),
             "true_rank": (rho >= REAL).sum(1).tolist(),
@@ -343,14 +377,19 @@ def evaluate(model: CCAPFN, args: argparse.Namespace) -> dict:
         for shrinkage in (0.0, 0.1, 0.5):
             wx, wy, s, mx, my = linear_cca(ctx_x, ctx_y, shrinkage)
             a, b = (test_x - mx) @ wx, (test_y - my) @ wy
-            entry[f"cca{shrinkage}_heldout1"] = column_correlations(a, b)[:, 0].tolist()
+            held_out = column_correlations(a, b)
+            entry[f"cca{shrinkage}_heldout1"] = held_out[:, 0].tolist()
+            entry[f"cca{shrinkage}_heldout2"] = held_out[:, 1].tolist()
             entry[f"cca{shrinkage}_insample1"] = s[:, 0].tolist()
         results[str(n)] = entry
         summary = {
             key: round(float(torch.tensor(val).nanmean()), 3)
             for key, val in entry.items()
-            if key.endswith("heldout1") or key in ("rho1",)
+            if key.endswith(("heldout1", "heldout2")) or key in ("rho1", "rho2")
         }
+        summary["pfn_abs_u1_u2"] = round(
+            float(torch.tensor(entry["pfn_u1_u2"]).abs().nanmean()), 3
+        )
         q = torch.tensor(entry["pfn_q"])
         summary["pfn_median_mae"] = round(
             float((q[:, 1] - rho[:, 0].cpu()).abs().mean()), 3
@@ -478,6 +517,12 @@ def main() -> None:
     parser.add_argument("--heads", type=int, default=4)
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--spectrum-weight", type=float, default=1.0)
+    parser.add_argument(
+        "--score-warmup",
+        type=int,
+        default=1000,
+        help="steps on the scale-free warm-up loss before the EY loss",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--log-every", type=int, default=100)
     parser.add_argument("--save-every", type=int, default=1000)
