@@ -27,6 +27,7 @@ Run: python ccapfn_toy.py --device cuda --steps 15000 --out run
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import math
 import time
@@ -73,6 +74,139 @@ def sample_tasks(
     x = a @ _random_mixing(b, p, g) + torch.randn(b, 1, p, generator=g) * 3
     y = y_canon @ _random_mixing(b, q, g) + torch.randn(b, 1, q, generator=g) * 3
     return x, y, rho
+
+
+# The rich prior keeps the exact ground truth while adding what real views have:
+# within-view covariance with a decaying spectrum, shared directions that may sit
+# in the high-variance part of it, and invertible nonlinear maps. An invertible
+# map of a view changes none of the functions of it that exist, so the maximal
+# (nonlinear) canonical correlations stay those of the Gaussian latent: products
+# of its canonical correlations (Lancaster). Elementwise maps of the real line are
+# monotone, which rank-based (copula) CCA undoes, so some tasks also get coupling
+# layers, which mix columns nonlinearly and invertibly.
+
+P_RICH = 32  # widest view in the rich prior
+LINEAR, MONOTONE, FLOW = 0, 1, 2  # the nonlinearity a rich task gets
+
+
+def _structured_mixing(b: int, p: int, g: torch.Generator) -> torch.Tensor:
+    """(b, p, p) maps from canonical to observed coordinates, ``x = a @ mix``.
+
+    Within-view variances decay as a power law with a random exponent in [0, 2].
+    The canonical coordinates load on the principal axes through an orthogonal
+    matrix drawn towards the high-variance axes with a random strength in [0, 2]
+    (0 is no preference), so ridge and PCA-style shrinkage help in some tasks.
+    """
+    decay = torch.rand(b, 1, generator=g) * 2
+    variances = torch.arange(1, p + 1) ** -decay
+    variances = variances / variances.mean(1, keepdim=True)
+    pull = torch.rand(b, 1, 1, generator=g) * 2
+    loadings, _ = torch.linalg.qr(
+        variances[..., None] ** (pull / 2) * torch.randn(b, p, p, generator=g)
+    )
+    axes, _ = torch.linalg.qr(torch.randn(b, p, p, generator=g))
+    return loadings.mT @ torch.diag_embed(variances.sqrt()) @ axes.mT
+
+
+def _monotone_warp(z: torch.Tensor, g: torch.Generator) -> torch.Tensor:
+    """A random increasing map per column, from six families (one is identity)."""
+    b, _, p = z.shape
+    family = torch.randint(0, 6, (b, 1, p), generator=g)
+    s = torch.rand(b, 1, p, generator=g)
+    centres = torch.randn(b, 1, p, 3, generator=g)
+    heights = torch.rand(b, 1, p, 3, generator=g)
+    options = [
+        z,
+        torch.exp((0.3 + 0.7 * s) * z),
+        z + (0.1 + 0.9 * s) * z**3,
+        torch.tanh((0.5 + 1.5 * s) * z),
+        torch.sign(z) * z.abs() ** (0.5 + 1.5 * s),
+        3 * (heights * torch.sigmoid(4 * (z[..., None] - centres))).sum(-1) + 0.1 * z,
+    ]
+    out = z
+    for f, option in enumerate(options):
+        out = torch.where(family == f, option, out)
+    return out
+
+
+def _coupling(z: torch.Tensor, g: torch.Generator, layers: int = 2) -> torch.Tensor:
+    """Additive coupling layers, invertible whatever the coupling function.
+
+    In each layer a random half of the columns moves by a random function of the
+    other half.
+    """
+    b, _, p = z.shape
+    strength = torch.rand(b, 1, 1, generator=g) * 2
+    for _ in range(layers):
+        moved = torch.rand(b, 1, p, generator=g) < 0.5
+        w1 = torch.randn(b, p, 16, generator=g) * 2 / math.sqrt(p)
+        c1 = torch.randn(b, 1, 16, generator=g)
+        w2 = torch.randn(b, 16, p, generator=g) / 4
+        z = z + strength * moved * (torch.tanh((z * ~moved) @ w1 + c1) @ w2)
+    return z
+
+
+def _rich_view(
+    canonical: torch.Tensor, kind: torch.Tensor, g: torch.Generator
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Observed view and its linear (pre-nonlinearity) version, both (b, n, p)."""
+    b, _, p = canonical.shape
+    mix = _structured_mixing(b, p, g)
+    linear = canonical @ mix
+    z = linear / torch.diagonal(mix.mT @ mix, dim1=1, dim2=2).sqrt()[:, None]
+    coupled = _coupling(z, g)
+    coupled = coupled / coupled.std(1, keepdim=True)
+    z = torch.where((kind == FLOW)[:, None, None], coupled, z)
+    z = torch.where((kind >= MONOTONE)[:, None, None], _monotone_warp(z, g), z)
+    scale = torch.exp(torch.empty(b, 1, p).uniform_(-1, 1, generator=g))
+    return z * scale + torch.randn(b, 1, p, generator=g) * 3, linear
+
+
+def sample_rich_tasks(
+    b: int, n: int, p: int, q: int, g: torch.Generator, kind: int | None = None
+) -> tuple[torch.Tensor, ...]:
+    """``b`` rich two-view tasks, with ``kind=None`` drawing each task's kind.
+
+    Returns X, Y and rho as ``sample_tasks`` does, then the linear views before
+    any nonlinearity and each task's kind.
+    """
+    lead = min(p, q, K_MAX)
+    k = torch.randint(0, lead + 1, (b,), generator=g)
+    rho = (torch.rand(b, K_MAX, generator=g) * 0.95).sort(dim=1, descending=True).values
+    rho = rho * (torch.arange(K_MAX) < k[:, None])
+    a = torch.randn(b, n, p, generator=g)
+    y_canon = torch.randn(b, n, q, generator=g)
+    corr = rho[:, None, :lead]
+    y_canon[..., :lead] = (
+        corr * a[..., :lead] + torch.sqrt(1 - corr**2) * y_canon[..., :lead]
+    )
+    kinds = (
+        torch.randint(0, 3, (b,), generator=g)
+        if kind is None
+        else torch.full((b,), kind)
+    )
+    x, x_linear = _rich_view(a, kinds, g)
+    y, y_linear = _rich_view(y_canon, kinds, g)
+    return x, y, rho, x_linear, y_linear, kinds
+
+
+def maximal_correlations(rho: torch.Tensor) -> torch.Tensor:
+    """The K_MAX largest nonlinear canonical correlations of a Gaussian pair.
+
+    They are the products prod_i rho_i^a_i over multi-indices with |a| >= 1; each
+    product of degree d is below d - 1 others, so degree K_MAX is enough.
+    """
+    powers = torch.tensor(
+        [
+            e
+            for e in itertools.product(range(K_MAX + 1), repeat=K_MAX)
+            if 1 <= sum(e) <= K_MAX
+        ],
+        dtype=rho.dtype,
+        device=rho.device,
+    )
+    products = torch.exp(torch.log(rho.clamp_min(1e-30)) @ powers.T)
+    return products.topk(K_MAX, dim=1).values
 
 
 # ---------------------------------------------------------------- model
