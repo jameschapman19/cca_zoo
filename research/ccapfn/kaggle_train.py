@@ -1,0 +1,42 @@
+"""Kaggle script: train the multiview CCAPFN from run 4's weights on every GPU.
+
+Fetches the code at a pinned commit, finds run 4's checkpoint among the
+attached inputs, and trains two-view tasks for a fixed time budget under
+torchrun, one process per GPU, in half precision.
+"""
+
+import glob
+import subprocess
+import sys
+import urllib.request
+
+import torch
+
+COMMIT = "55ec71c5a8066897fc9daf513a831507f28a1e4b"
+BASE = (
+    f"https://raw.githubusercontent.com/jameschapman19/cca_zoo/{COMMIT}/research/ccapfn"
+)
+for name in ("prior.py", "model.py", "train.py"):
+    urllib.request.urlretrieve(f"{BASE}/{name}", name)
+(checkpoint,) = glob.glob("/kaggle/input/**/ccapfn.pt", recursive=True)
+gpus = torch.cuda.device_count()
+print(f"{gpus} GPU(s):", [torch.cuda.get_device_name(i) for i in range(gpus)])
+subprocess.run(
+    [
+        sys.executable,
+        "-m",
+        "torch.distributed.run",
+        f"--nproc_per_node={gpus}",
+        "train.py",
+        "--views",
+        "2",
+        "--minutes",
+        "420",
+        "--amp",
+        "--warm-from",
+        checkpoint,
+        "--out",
+        "run",
+    ],
+    check=True,
+)
