@@ -6,7 +6,13 @@ its Y cells, so a row's X-score never sees its own Y. Two heads share the
 backbone:
 
 * the score head gives K canonical scores per query row, trained with the
-  ordered Eckart-Young loss on fresh query rows (no ground truth needed);
+  ordered Eckart-Young loss on fresh query rows (no ground truth needed). The
+  ``linear`` head reads one weight per column and component from a summary row
+  and scores a row as its standardised values times those weights, so the model
+  estimates CCA weights and its best loss is the linear one. The ``free`` head
+  (runs 3 and 4) scores each query row through the transformer, which lets the
+  loss reward nonlinear components, such as Hermite polynomials of the first
+  canonical variate, in the later slots;
 * the spectrum head reads the context and gives quantiles of each population
   canonical correlation and the probability each component is real, trained
   against the prior's known spectrum.
@@ -110,8 +116,11 @@ class Layer(nn.Module):
 class CCAPFN(nn.Module):
     """Joint-table transformer with a score head and a spectrum head."""
 
-    def __init__(self, d: int = 128, layers: int = 6, heads: int = 4) -> None:
+    def __init__(
+        self, d: int = 128, layers: int = 6, heads: int = 4, head: str = "linear"
+    ) -> None:
         super().__init__()
+        self.head = head
         self.value = nn.Linear(1, d)
         self.masked = nn.Parameter(torch.randn(d) * 0.02)
         self.summary = nn.Parameter(torch.randn(d) * 0.02)
@@ -119,6 +128,8 @@ class CCAPFN(nn.Module):
         self.column = nn.Linear(16, d)
         self.layers = nn.ModuleList([Layer(d, heads) for _ in range(layers)])
         self.norm = nn.LayerNorm(d)
+        # free: a query row's pooled cells to K scores; linear: a column's
+        # summary cell to its K weights
         self.score_x, self.score_y = nn.Linear(d, K_MAX), nn.Linear(d, K_MAX)
         self.spectrum = nn.Sequential(
             nn.Linear(2 * d, 2 * d),
@@ -142,21 +153,26 @@ class CCAPFN(nn.Module):
         mean_x, std_x = x_ctx.mean(1, keepdim=True), x_ctx.std(1, keepdim=True) + 1e-6
         mean_y, std_y = y_ctx.mean(1, keepdim=True), y_ctx.std(1, keepdim=True) + 1e-6
         ctx = torch.cat([(x_ctx - mean_x) / std_x, (y_ctx - mean_y) / std_y], 2)
-        qx = torch.cat(
-            [(x_q - mean_x) / std_x, torch.zeros(b, m, q, device=x_q.device)], 2
-        )
-        qy = torch.cat(
-            [torch.zeros(b, m2, p, device=y_q.device), (y_q - mean_y) / std_y], 2
+        x_std, y_std = (x_q - mean_x) / std_x, (y_q - mean_y) / std_y
+        free = self.head == "free"
+        queries = (
+            [
+                torch.cat([x_std, torch.zeros(b, m, q, device=x_q.device)], 2),
+                torch.cat([torch.zeros(b, m2, p, device=y_q.device), y_std], 2),
+            ]
+            if free
+            else []
         )
         values = torch.cat(
-            [ctx, qx, qy, torch.zeros(b, 1, p + q, device=ctx.device)], 1
+            [ctx, *queries, torch.zeros(b, 1, p + q, device=ctx.device)], 1
         )
         tokens = self.value(values.clamp(-8, 8).unsqueeze(-1))
         rows = values.shape[1]
-        hidden = torch.zeros(rows, p + q, dtype=torch.bool, device=ctx.device)
-        hidden[n : n + m, p:] = True
-        hidden[n + m : n + m + m2, :p] = True
-        tokens = torch.where(hidden[None, :, :, None], self.masked, tokens)
+        if free:
+            hidden = torch.zeros(rows, p + q, dtype=torch.bool, device=ctx.device)
+            hidden[n : n + m, p:] = True
+            hidden[n + m : n + m + m2, :p] = True
+            tokens = torch.where(hidden[None, :, :, None], self.masked, tokens)
         last = torch.arange(rows, device=ctx.device) == rows - 1
         tokens = torch.where(last[None, :, None, None], self.summary, tokens)
         views = torch.cat([torch.zeros(p), torch.ones(q)]).long().to(ctx.device)
@@ -165,8 +181,12 @@ class CCAPFN(nn.Module):
         for layer in self.layers:
             h = layer(h, n)
         h = self.norm(h)
-        u = self.score_x(h[:, n : n + m, :p].mean(2))
-        v = self.score_y(h[:, n + m : n + m + m2, p:].mean(2))
+        if free:
+            u = self.score_x(h[:, n : n + m, :p].mean(2))
+            v = self.score_y(h[:, n + m : n + m + m2, p:].mean(2))
+        else:
+            u = x_std @ self.score_x(h[:, -1, :p])
+            v = y_std @ self.score_y(h[:, -1, p:])
         summary = torch.cat([h[:, -1, :p].mean(1), h[:, -1, p:].mean(1)], -1)
         out = self.spectrum(summary).view(b, K_MAX, len(QUANTILES) + 1)
         return u, v, _monotone(out[..., :-1]), out[..., -1]
@@ -292,7 +312,8 @@ def train(args: argparse.Namespace) -> CCAPFN:
     if state:  # the architecture comes from the checkpoint
         for key in ("d", "layers", "heads"):
             setattr(args, key, state["args"][key])
-    model = CCAPFN(args.d, args.layers, args.heads).to(device)
+        args.head = state["args"].get("head", "free")  # older runs had no option
+    model = CCAPFN(args.d, args.layers, args.heads, args.head).to(device)
     done = 0
     if state:
         model.load_state_dict(state["model"])
@@ -528,6 +549,12 @@ def main() -> None:
     parser.add_argument("--d", type=int, default=128)
     parser.add_argument("--layers", type=int, default=6)
     parser.add_argument("--heads", type=int, default=4)
+    parser.add_argument(
+        "--head",
+        choices=("linear", "free"),
+        default="linear",
+        help="score query rows by context-estimated weights, or through the network",
+    )
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--spectrum-weight", type=float, default=1.0)
     parser.add_argument(

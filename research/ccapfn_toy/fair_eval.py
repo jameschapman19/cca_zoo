@@ -254,7 +254,9 @@ def main() -> None:
     args = parser.parse_args()
     state = torch.load(args.checkpoint, map_location="cpu")
     trained = state["args"]
-    model = CCAPFN(trained["d"], trained["layers"], trained["heads"])
+    model = CCAPFN(
+        trained["d"], trained["layers"], trained["heads"], trained.get("head", "free")
+    )
     model.load_state_dict(state["model"])
     model.eval()
     results = evaluate(model, args.tasks, args.draws)
