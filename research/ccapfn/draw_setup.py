@@ -186,7 +186,7 @@ def cell(x: float, y: float, fill: Color, zorder: int = 1) -> Rectangle:
 
 
 def table(ax: Axes, gx: float, top: float) -> tuple[list[float], list[Row]]:
-    """The joint table: context rows, a copy of the held-out rows per view, summary.
+    """The joint table: context rows, held-out rows and the summary token.
 
     Returns the cells' left edges and the rows.
     """
@@ -201,13 +201,11 @@ def table(ax: Axes, gx: float, top: float) -> tuple[list[float], list[Row]]:
         shown = [v for v in range(views) if not (r == 2 and v == 2)]
         rows.append((y, shown, "context"))
         y -= CELL
-    y -= 0.14
-    for v in range(views):
-        for _ in range(2):
-            rows.append((y, [v], "copy"))
-            y -= CELL
-        y -= 0.06
-    rows.append((y - 0.08, [], "summary"))
+    y -= 0.3
+    for _ in range(4):
+        rows.append((y, list(range(views)), "held-out"))
+        y -= CELL
+    rows.append((y - 0.14, [], "summary"))
     for y, shown, kind in rows:
         for j, x in enumerate(cols):
             v = j // width
@@ -254,24 +252,25 @@ def model(ax: Axes, x0: float, x1: float) -> None:
     cols, rows = table(ax, gx, 4.62)
     right = cols[-1] + CELL
     context = [r for r in rows if r[2] == "context"]
-    copies = [r for r in rows if r[2] == "copy"]
+    held = [r for r in rows if r[2] == "held-out"]
     bracket(
         ax, gx - 0.1, context[0][0], context[-1][0] - CELL, "context rows",
-        ["every view shown,", "unless missing"],
+        ["every view shown,", "unless missing;", "cached at fit"],
     )  # fmt: skip
     bracket(
-        ax, gx - 0.1, copies[0][0], copies[-1][0] - CELL, "held-out rows",
-        ["one copy per view,", "showing only", "that view"],
+        ax, gx - 0.1, held[0][0], held[-1][0] - CELL, "held-out rows",
+        ["each row once;", "a cell sees only", "its own view"],
     )  # fmt: skip
     say(
         ax, gx - 0.1, rows[-1][0] - CELL / 2, "summary token", 9.5, INK, "semibold",
         ha="right",
     )  # fmt: skip
-    # One held-out cell of view 2, and the cells it attends to.
-    ty, tx = copies[2][0], cols[4]
+    # One held-out cell of view 3: its own view's cells, and the context above it.
+    ty, tx = held[0][0], cols[7]
     low = context[-1][0] - CELL
-    ax.add_patch(cell(tx, ty, VIEWS[1], zorder=2))
-    outline(ax, gx - 0.03, ty - CELL - 0.02, right - gx + 0.06, CELL + 0.04)
+    ax.add_patch(cell(tx, ty, VIEWS[2], zorder=2))
+    own = cols[6]
+    outline(ax, own - 0.03, ty - CELL - 0.02, right - own + 0.06, CELL + 0.04)
     outline(ax, tx - 0.02, low - 0.02, CELL + 0.04, 4 * CELL + 0.04)
     arrow(ax, (tx + CELL / 2, ty - 0.03), (tx + CELL / 2, low - 0.03), INK, 1.3)
     badge(ax, right + 0.17, ty - CELL / 2, 1)
@@ -283,8 +282,8 @@ def model(ax: Axes, x0: float, x1: float) -> None:
     say(ax, sx, 4.52, "d = 128, 4 heads, residual")
     top = 4.32
     blocks = (
-        ("Across a row's cells", "each cell attends to\nthe cells of its row", 1),
-        ("Across rows", "each row attends to\nthe context rows only", 2),
+        ("Across a row's cells", "context: the whole row;\nheld-out: its own view", 1),
+        ("Across rows", "a row attends only to\nthe cached context rows", 2),
         ("MLP", "on each cell", None),
     )
     for i, (name, detail, mark) in enumerate(blocks):
@@ -293,12 +292,15 @@ def model(ax: Axes, x0: float, x1: float) -> None:
             arrow(ax, (sx + sw / 2, bottom), (sx + sw / 2, bottom - 0.12))
         top = bottom - 0.12
     say(
-        ax, x0 + 0.15, 1.17,
+        ax, x0 + 0.15, 1.92,
         "A cell's token is its value, standardised by the context rows, or a mask "
         "where it is hidden.\nView and column embeddings are drawn at random for "
         "every task, so the model takes any\nnumber of views of any widths, in any "
-        "order. A held-out row's score for one view never\nsees that row's other "
-        "views, as a CCA projection must not.",
+        "order. A held-out cell sees only its own view in\nits row, so a view's "
+        "score never sees that row's other views, as a CCA projection\nmust not. "
+        "Fit runs the context rows once and keeps each layer's keys and values;\n"
+        "transform then scores any number of new rows against them.",
+        va="top",
     )  # fmt: skip
 
 
@@ -311,7 +313,7 @@ def losses(ax: Axes, x0: float, x1: float) -> float:
     x, w = x0 + 0.15, x1 - x0 - 0.3
     bottom = step(
         ax, x, 4.95, w, "Score head",
-        "mean of each held-out copy's own-view cells\n→ K = 4 scores per row and view",
+        "mean of a held-out row's cells in each view\n→ K = 4 scores per row and view",
     )  # fmt: skip
     swatches(ax, x + w - 0.46, 4.79, [tint(c, 0.55) for c in VIEWS])
     arrow(ax, (x + w / 2, bottom), (x + w / 2, bottom - 0.14))
