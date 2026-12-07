@@ -2,7 +2,8 @@
 
 Fetches the code at a pinned commit, installs PyTorch/XLA if the image lacks
 it, finds run 4's checkpoint among the attached inputs, and trains on every
-TPU core for a fixed time budget.
+TPU chip, as one SPMD program, for a fixed time budget. It first prints what
+the container shows of the TPU, since that decides whether libtpu finds it.
 """
 
 import glob
@@ -12,13 +13,14 @@ import subprocess
 import sys
 import urllib.request
 
-COMMIT = "808c30c19af31988a639478c6bc7649f6f48e6c1"
+COMMIT = "6b88e35123ade9b202e8e325df2abee2fba9803b"
 BASE = (
     f"https://raw.githubusercontent.com/jameschapman19/cca_zoo/{COMMIT}/research/ccapfn"
 )
 for name in ("prior.py", "model.py", "train.py", "train_tpu.py"):
     urllib.request.urlretrieve(f"{BASE}/{name}", name)
 if importlib.util.find_spec("torch_xla") is None:
+    # the CPU wheel: PyPI's default build drags in gigabytes of CUDA libraries
     subprocess.run(
         [
             sys.executable,
@@ -27,6 +29,18 @@ if importlib.util.find_spec("torch_xla") is None:
             "install",
             "-q",
             "torch==2.9.0",
+            "--index-url",
+            "https://download.pytorch.org/whl/cpu",
+        ],
+        check=True,
+    )
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "-q",
             "torch_xla==2.9.0",
             # the [tpu] extra pins libtpu 0.0.21, which has no build for this
             # Python; 0.0.21.1 is its patch release
@@ -38,6 +52,8 @@ if importlib.util.find_spec("torch_xla") is None:
         ],
         check=True,
     )
+print({k: v for k, v in os.environ.items() if "TPU" in k or "XLA" in k}, flush=True)
+print(glob.glob("/dev/accel*") + glob.glob("/dev/vfio/*"), flush=True)
 subprocess.run(
     [
         sys.executable,
