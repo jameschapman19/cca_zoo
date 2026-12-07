@@ -30,8 +30,8 @@ WIDTHS = (4, 8, 16, 32)
 
 def batch_size(rows: int, width: int, views: int, queries: int, cells: int) -> int:
     """Tasks per batch so that a batch holds about ``cells`` table cells."""
-    per_task = (rows + views * queries + 1) * views * width
-    return max(2, min(64, cells // per_task))
+    per_task = (rows + queries + 1) * views * width
+    return max(2, cells // per_task)
 
 
 def correlation(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
