@@ -4,10 +4,11 @@ Fetches the code at a pinned commit, checks it is on the TPU VM image, installs
 structured-data-models (Kumo's code; its weights come from Hugging Face)
 without its dependencies so that pip leaves the image's PyTorch alone, and
 trains two-view tasks on every TPU chip, as one SPMD program, for a fixed time
-budget. The body starts from Kumo's released weights and the heads from
-scratch, so the score loss warms up first. It first prints what the container
-shows of the TPU. Script kernels pushed through the API landed on the CPU
-image, so this is pushed as a one-cell notebook.
+budget. The body starts from Kumo's released weights at a fine-tuning rate,
+and the parts Kumo lacks (view codes, summary tokens, heads) from scratch at a
+rate ten times higher, so the score loss warms up first. It first prints what
+the container shows of the TPU. Script kernels pushed through the API landed on
+the CPU image, so this is pushed as a one-cell notebook.
 """
 
 import glob
@@ -17,7 +18,7 @@ import subprocess
 import sys
 import urllib.request
 
-COMMIT = "86136394e467d07dcaa832052c0998d3fab7090a"
+COMMIT = "9da4656b57fe296a788bdb097e9aca8f07dc21d3"
 BASE = (
     f"https://raw.githubusercontent.com/jameschapman19/cca_zoo/{COMMIT}/research/ccapfn"
 )
@@ -58,6 +59,8 @@ subprocess.run(
         "480",
         "--lr",
         "1e-4",
+        "--head-lr",
+        "1e-3",
         "--score-warmup",
         "1000",
         "--out",
