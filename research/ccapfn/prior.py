@@ -122,25 +122,37 @@ def _structured_mixing(valid: torch.Tensor, g: torch.Generator) -> torch.Tensor:
     return loadings.mT @ torch.diag_embed(variances.sqrt()) @ axes.mT
 
 
-def _monotone_warp(z: torch.Tensor, g: torch.Generator) -> torch.Tensor:
-    """A random increasing map per column, from six families (one is identity)."""
+def _monotone_warp(
+    z: torch.Tensor, g: torch.Generator, knots: int = 257, features: int = 8
+) -> torch.Tensor:
+    """A random smooth increasing map per column, with no named family.
+
+    The map's log-slope is a random smooth function, a sum of random Fourier
+    features with a random length scale in [0.5, 4] and a random amplitude in
+    [0, 3] (0 is linear), so its shape can be convex, concave, sigmoidal or
+    stepped. The log-slope is squashed into [-3, 3], so slopes differ by at most
+    a factor of e^6 and the map stays invertible in float32. It is integrated on
+    a grid over [-6, 6], interpolated, extended linearly beyond the grid, and
+    standardised.
+    """
     b, _, width = z.shape
-    family = torch.randint(0, 6, (b, 1, width), generator=g)
-    s = torch.rand(b, 1, width, generator=g)
-    centres = torch.randn(b, 1, width, 3, generator=g)
-    heights = torch.rand(b, 1, width, 3, generator=g)
-    options = [
-        z,
-        torch.exp((0.3 + 0.7 * s) * z),
-        z + (0.1 + 0.9 * s) * z**3,
-        torch.tanh((0.5 + 1.5 * s) * z),
-        torch.sign(z) * z.abs() ** (0.5 + 1.5 * s),
-        3 * (heights * torch.sigmoid(4 * (z[..., None] - centres))).sum(-1) + 0.1 * z,
-    ]
-    out = z
-    for f, option in enumerate(options):
-        out = torch.where(family == f, option, out)
-    return out
+    grid = torch.linspace(-6, 6, knots)
+    step = grid[1] - grid[0]
+    shape = (b, width, 1, features)
+    scale = torch.empty(shape).uniform_(math.log(0.5), math.log(4), generator=g)
+    frequency = torch.randn(shape, generator=g) / scale.exp()
+    phase = 2 * math.pi * torch.rand(shape, generator=g)
+    amplitude = 3 * torch.rand(b, width, 1, 1, generator=g)
+    weight = amplitude * torch.randn(shape, generator=g) * math.sqrt(2 / features)
+    log_slope = (weight * torch.cos(frequency * grid[:, None] + phase)).sum(-1)
+    slope = torch.exp(3 * torch.tanh(log_slope / 3))
+    area = torch.cumsum((slope[..., 1:] + slope[..., :-1]) / 2 * step, -1)
+    on_grid = torch.cat([torch.zeros(b, width, 1), area], -1)  # (b, P, knots)
+    position = (z.mT - grid[0]) / step
+    left = position.floor().clamp(0, knots - 2).long()
+    low, high = on_grid.gather(2, left), on_grid.gather(2, left + 1)
+    out = (low + (position - left) * (high - low)).mT
+    return (out - out.mean(1, keepdim=True)) / out.std(1, keepdim=True)
 
 
 def _coupling(
