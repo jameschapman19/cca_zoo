@@ -20,12 +20,12 @@ BASE = (
 )
 for name in ("prior.py", "model.py", "train.py", "train_tpu.py"):
     urllib.request.urlretrieve(f"{BASE}/{name}", name)
+print({k: v for k, v in os.environ.items() if "TPU" in k or "XLA" in k}, flush=True)
+print(glob.glob("/dev/accel*") + glob.glob("/dev/vfio/*"), flush=True)
 # Kaggle's TPU VM image ships PyTorch/XLA. Without it this is the CPU image,
 # where libtpu stalls for hours on instance metadata instead of failing.
 if importlib.util.find_spec("torch_xla") is None:
     raise RuntimeError("no PyTorch/XLA, so this session is not on the TPU VM image")
-print({k: v for k, v in os.environ.items() if "TPU" in k or "XLA" in k}, flush=True)
-print(glob.glob("/dev/accel*") + glob.glob("/dev/vfio/*"), flush=True)
 subprocess.run(
     [
         sys.executable,
