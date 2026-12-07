@@ -2,8 +2,9 @@
 
 Fetches the code at a pinned commit, finds the one checkpoint among the attached
 inputs (a CCAPFN run's, or run 4's), and trains two-view tasks for a fixed time
-budget under torchrun, one process per GPU, in half precision. The score loss
-starts at EY, without the warm-up, as the checkpoint already makes scores.
+budget under torchrun, one process per GPU, in half precision and compiled.
+The score loss starts at EY, without the warm-up, as the checkpoint already
+makes scores.
 """
 
 import glob
@@ -13,7 +14,7 @@ import urllib.request
 
 import torch
 
-COMMIT = "3b9fd1c91cc912e4265a234119548f20903d7bdc"
+COMMIT = "813a8d171543afc27dd1c96b612218a84fad3ce2"
 BASE = (
     f"https://raw.githubusercontent.com/jameschapman19/cca_zoo/{COMMIT}/research/ccapfn"
 )
@@ -36,6 +37,7 @@ subprocess.run(
         "--score-warmup",
         "0",
         "--amp",
+        "--compile",
         "--warm-from",
         checkpoint,
         "--out",

@@ -14,7 +14,7 @@ import subprocess
 import sys
 import urllib.request
 
-COMMIT = "3b9fd1c91cc912e4265a234119548f20903d7bdc"
+COMMIT = "813a8d171543afc27dd1c96b612218a84fad3ce2"
 BASE = (
     f"https://raw.githubusercontent.com/jameschapman19/cca_zoo/{COMMIT}/research/ccapfn"
 )
