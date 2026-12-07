@@ -1,0 +1,110 @@
+"""Plot ``evaluate.py``'s results: held-out correlation and spectrum error.
+
+Each panel is one nonlinearity, with context rows on the x-axis and every
+metric averaged over view widths. Figures are sized for a slide's content box.
+
+Run: python plot_evaluation.py run/evaluation.json --out run
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+
+KINDS = {"linear": "Linear", "monotone": "Monotone warps", "flow": "Coupling flows"}
+INK, MUTED, GRID = "#1f2328", "#6e7781", "#d8dee4"
+BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
+
+
+def _table(results: dict) -> dict[str, dict[str, np.ndarray]]:
+    """Metric arrays (rows,) per kind, averaged over widths."""
+    rows = sorted({int(k.split("/")[2]) for k in results})
+    widths = sorted({int(k.split("/")[1]) for k in results})
+    out = {"rows": np.array(rows)}
+    for kind in KINDS:
+        cells = [[results[f"{kind}/{w}/{r}"] for w in widths] for r in rows]
+        out[kind] = {
+            metric: np.array([np.mean([c[metric] for c in cell]) for cell in cells])
+            for metric in cells[0][0]
+        }
+    return out
+
+
+def _style(ax: plt.Axes, rows: np.ndarray) -> None:
+    ax.set_xscale("log", base=2)
+    ax.set_xticks(rows, [str(r) for r in rows])
+    ax.minorticks_off()
+    ax.grid(axis="y", color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color(MUTED)
+    ax.tick_params(colors=MUTED, labelcolor=INK)
+    ax.set_xlabel("Context rows", color=INK)
+
+
+def _figure(
+    table: dict, series: list[tuple[str, str, str, str]], ylabel: str, title: str
+) -> plt.Figure:
+    """One panel per kind; series are (metric, label, colour, linestyle)."""
+    fig, axes = plt.subplots(1, 3, figsize=(13.33, 5.6), sharey=True)
+    rows = table["rows"]
+    for ax, (kind, name) in zip(axes, KINDS.items()):
+        for metric, label, colour, style in series:
+            ax.plot(
+                rows,
+                table[kind][metric],
+                color=colour,
+                linestyle=style,
+                linewidth=2,
+                marker="o" if style == "-" else None,
+                markersize=6,
+                label=label,
+            )
+        _style(ax, rows)
+        ax.set_title(name, color=INK, fontsize=13)
+    axes[0].set_ylabel(ylabel, color=INK)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=len(series), frameon=False)
+    fig.suptitle(title, color=INK, fontsize=15, x=0.06, ha="left")
+    fig.tight_layout(rect=(0, 0.08, 1, 0.95))
+    return fig
+
+
+def main() -> None:
+    """Read the results and write the two figures."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("results")
+    parser.add_argument("--out", default=".")
+    args = parser.parse_args()
+    table = _table(json.loads(Path(args.results).read_text()))
+    out = Path(args.out)
+    _figure(
+        table,
+        [
+            ("pfn", "CCAPFN (one forward pass)", BLUE, "-"),
+            ("ridge_best", "Ridge CCA, shrinkage tuned on test", ORANGE, "-"),
+            ("copula_best", "Rank-Gaussian ridge CCA, tuned on test", AQUA, "-"),
+            ("rho1", "True first correlation", MUTED, ":"),
+        ],
+        "Held-out correlation, first pair",
+        "First canonical pair on unseen rows",
+    ).savefig(out / "heldout_correlation.png", dpi=200)
+    _figure(
+        table,
+        [
+            ("pfn_mae", "CCAPFN median estimate", BLUE, "-"),
+            ("cv_copula_mae", "5-fold CV rank-Gaussian CCA", AQUA, "-"),
+        ],
+        "Mean absolute error",
+        "Estimating the first canonical correlation",
+    ).savefig(out / "spectrum_error.png", dpi=200)
+
+
+if __name__ == "__main__":
+    main()

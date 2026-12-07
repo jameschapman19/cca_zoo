@@ -90,6 +90,7 @@ def cv_rho1(x: torch.Tensor, y: torch.Tensor, folds: int = 5) -> torch.Tensor:
 
 
 @torch.no_grad()
+@torch.inference_mode()
 def evaluate(model: CCAPFN, tasks_per_cell: int, device: torch.device) -> dict:
     """Metrics per (nonlinearity, width, context rows) cell."""
     model.eval()
