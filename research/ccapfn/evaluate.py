@@ -107,11 +107,18 @@ def tuned_ridge(
 
 
 @torch.no_grad()
-def evaluate(model: CCAPFN, tasks_per_cell: int, device: torch.device) -> dict:
-    """Metrics per (nonlinearity, width, context rows) cell."""
+def evaluate(
+    model: CCAPFN, tasks_per_cell: int, device: torch.device, path: Path
+) -> None:
+    """Metrics per (nonlinearity, width, context rows) cell, saved to ``path``.
+
+    The file is rewritten after every cell, and cells already in it are skipped
+    on a rerun. Their tasks are still drawn, so every cell sees the same tasks
+    whether or not the run was resumed.
+    """
     model.eval()
     g = torch.Generator().manual_seed(2468)
-    results = {}
+    results = json.loads(path.read_text()) if path.exists() else {}
     for kind_name, kind in KINDS.items():
         for width in (8, 16, 32):
             for rows in (32, 64, 128, 256):
@@ -126,6 +133,8 @@ def evaluate(model: CCAPFN, tasks_per_cell: int, device: torch.device) -> dict:
                     kind=kind,
                     missing=False,
                 )
+                if f"{kind_name}/{width}/{rows}" in results:
+                    continue
                 scores, quantiles, logits = [], [], []
                 for i in range(0, tasks_per_cell, 8):
                     out = model(
@@ -179,7 +188,7 @@ def evaluate(model: CCAPFN, tasks_per_cell: int, device: torch.device) -> dict:
                     json.dumps(results[f"{kind_name}/{width}/{rows}"]),
                     flush=True,
                 )
-    return results
+                path.write_text(json.dumps(results))
 
 
 def main() -> None:
@@ -197,8 +206,7 @@ def main() -> None:
     model = CCAPFN(trained["d"], trained["layers"], trained["heads"])
     model.load_state_dict(state["model"])
     device = torch.device(args.device)
-    results = evaluate(model.to(device), args.tasks, device)
-    Path(args.out, "evaluation.json").write_text(json.dumps(results))
+    evaluate(model.to(device), args.tasks, device, Path(args.out, "evaluation.json"))
 
 
 if __name__ == "__main__":
