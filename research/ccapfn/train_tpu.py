@@ -29,6 +29,7 @@ from train import (
     arguments,
     batch_size,
     build,
+    optimiser,
     pick,
     ridge_cca_heldout,
     set_rate,
@@ -58,7 +59,7 @@ def main() -> None:
     print(json.dumps({"device": xr.device_type(), "chips": chips}), flush=True)
     torch.manual_seed(args.seed)
     model = build(vars(args)).to(device)
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+    opt = optimiser(model, args)
     g = torch.Generator().manual_seed(args.seed)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

@@ -79,6 +79,11 @@ class KumoCCA(nn.Module):
             nn.Linear(3 * e, e), nn.GELU(), nn.Linear(e, K_MAX)
         )
 
+    def fresh_parameters(self) -> list[nn.Parameter]:
+        """The parameters Kumo has no counterpart for: view codes, summary, heads."""
+        new = (self.view, self.summary_view, self.score, self.spectrum, self.members)
+        return [self.summary, *(p for m in new for p in m.parameters())]
+
     def embed(
         self,
         context: torch.Tensor,

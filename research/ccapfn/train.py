@@ -129,6 +129,17 @@ def _process(args: argparse.Namespace) -> tuple[int, torch.device, bool]:
     return dist.get_rank(), torch.device("cuda", local), True
 
 
+def optimiser(model: torch.nn.Module, args: argparse.Namespace) -> torch.optim.AdamW:
+    """AdamW, with the parameters a pretrained body lacks at ``head_lr`` if set."""
+    fresh = model.fresh_parameters() if args.head_lr else []
+    chosen = {id(p) for p in fresh}
+    rest = [p for p in model.parameters() if id(p) not in chosen]
+    groups = [{"params": rest, "peak": args.lr}]
+    if fresh:
+        groups.append({"params": fresh, "peak": args.head_lr})
+    return torch.optim.AdamW(groups, lr=args.lr, weight_decay=0.01)
+
+
 def set_rate(
     opt: torch.optim.Optimizer, args: argparse.Namespace, step: int, minutes: float
 ) -> None:
@@ -136,7 +147,7 @@ def set_rate(
     progress = min(1.0, max(step / args.steps, minutes / args.minutes))
     for group in opt.param_groups:
         group["lr"] = (
-            args.lr
+            group["peak"]
             * min(1.0, step / args.warmup)
             * 0.5
             * (1 + math.cos(math.pi * progress))
@@ -171,7 +182,7 @@ def train(args: argparse.Namespace) -> None:
     if args.compile:
         torch._dynamo.config.cache_size_limit = 64  # a graph per shape bucket
         ddp = torch.compile(ddp, dynamic=False)
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+    opt = optimiser(model, args)
     amp = args.amp and device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
     g = torch.Generator().manual_seed(args.seed * 100 + rank)
@@ -255,6 +266,11 @@ def arguments() -> argparse.ArgumentParser:
     parser.add_argument("--layers", type=int, default=6)
     parser.add_argument("--heads", type=int, default=4)
     parser.add_argument("--lr", type=float, default=3e-4)
+    parser.add_argument(
+        "--head-lr",
+        type=float,
+        help="peak learning rate for the parameters a pretrained body lacks",
+    )
     parser.add_argument(
         "--warmup", type=int, default=500, help="steps of learning-rate warm-up"
     )
