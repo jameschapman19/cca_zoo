@@ -34,7 +34,7 @@ def batch_size(rows: int, width: int, views: int, queries: int, cells: int) -> i
     return max(2, min(64, cells // per_task))
 
 
-def _correlation(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+def correlation(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     """Correlation of matching rows' entries, (t, m) -> (t,)."""
     a, b = a - a.mean(1, keepdim=True), b - b.mean(1, keepdim=True)
     return (a * b).sum(1) / (a.norm(dim=1) * b.norm(dim=1) + 1e-12)
@@ -57,21 +57,27 @@ def ridge_cca_heldout(tasks: Tasks, shrinkage: float = 0.1) -> torch.Tensor:
     left, _, right = torch.linalg.svd(wx @ ((x - mx).mT @ (y - my) / n) @ wy)
     u = (tasks.queries[..., :width] - mx) @ (wx @ left[..., :1])
     v = (tasks.queries[..., width:] - my) @ (wy @ right.mT[..., :1])
-    return _correlation(u[..., 0], v[..., 0])
+    return correlation(u[..., 0], v[..., 0])
 
 
 @torch.no_grad()
-def validate(model: CCAPFN, sets: dict[str, Tasks], amp: bool) -> dict[str, float]:
+def validate(
+    model: CCAPFN,
+    sets: dict[str, Tasks],
+    amp: bool,
+    device_type: str = "cuda",
+    dtype: torch.dtype = torch.float16,
+) -> dict[str, float]:
     """Held-out correlation of component 1 on fixed two-view tasks."""
     model.eval()
     out = {}
     for name, tasks in sets.items():
-        with torch.autocast("cuda", dtype=torch.float16, enabled=amp):
+        with torch.autocast(device_type, dtype=dtype, enabled=amp):
             scores = model(
                 tasks.context, tasks.observed, tasks.queries, tasks.columns, 2
             )[0]
         out[name] = round(
-            float(_correlation(scores[:, 0, :, 0], scores[:, 1, :, 0]).mean()), 3
+            float(correlation(scores[:, 0, :, 0], scores[:, 1, :, 0]).mean()), 3
         )
     model.train()
     return out
@@ -103,7 +109,7 @@ def _process(args: argparse.Namespace) -> tuple[int, torch.device, bool]:
     return dist.get_rank(), torch.device("cuda", local), True
 
 
-def _set_rate(
+def set_rate(
     opt: torch.optim.Optimizer, args: argparse.Namespace, step: int, minutes: float
 ) -> None:
     """Linear warm-up, then a cosine in steps or time, whichever is further on."""
@@ -160,7 +166,7 @@ def train(args: argparse.Namespace) -> None:
         clock = torch.tensor([(time.time() - start) / 60], device=device)
         if distributed:  # one clock: the same rate everywhere, and a joint stop
             dist.all_reduce(clock, op=dist.ReduceOp.MAX)
-        _set_rate(opt, args, step, float(clock))
+        set_rate(opt, args, step, float(clock))
         rows, width, m = (c[i % len(c)] for c, i in zip(buckets, pick(g)))
         b = batch_size(rows, width, m, args.queries, args.cells)
         tasks = sample(b, rows, width, m, args.queries, g).to(device)
@@ -197,8 +203,8 @@ def train(args: argparse.Namespace) -> None:
         dist.destroy_process_group()
 
 
-def main() -> None:
-    """Parse arguments and train."""
+def arguments() -> argparse.ArgumentParser:
+    """Command-line options, shared with the TPU trainer."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--device", default="cuda" if torch.cuda.is_available() else "cpu"
@@ -238,7 +244,12 @@ def main() -> None:
     parser.add_argument("--save-every", type=int, default=1000)
     parser.add_argument("--validate-every", type=int, default=1000)
     parser.add_argument("--out", default="run")
-    train(parser.parse_args())
+    return parser
+
+
+def main() -> None:
+    """Parse arguments and train."""
+    train(arguments().parse_args())
 
 
 if __name__ == "__main__":
