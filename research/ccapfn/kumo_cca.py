@@ -17,6 +17,10 @@ weights, and changes only what CCA needs:
   token per view all attend to the context rows only.
 * the CCAPFN's score, spectrum and membership heads replace Kumo's quantile
   head, and are trained with the same losses.
+* optionally, a cell path: a held-out view's cells after stage 1's last
+  column attention are averaged and mapped straight to scores, added to those
+  from stage 2. The map starts at zero. A view's score is then a weighted sum
+  of its cells, as in the CCAPFN, without first passing through the readout.
 
 With one view and every column present it starts out computing what Kumo
 computes for the same table with every target zero. Inputs and outputs are
@@ -53,6 +57,7 @@ class KumoCCA(nn.Module):
         self,
         size: Literal["small", "medium", "large"] = "small",
         pretrained: bool = True,
+        cell_path: bool = False,
     ) -> None:
         super().__init__()
         body = kumo(size, pretrained)
@@ -78,10 +83,18 @@ class KumoCCA(nn.Module):
         self.members = nn.Sequential(
             nn.Linear(3 * e, e), nn.GELU(), nn.Linear(e, K_MAX)
         )
+        self.cell_path = (
+            nn.Sequential(nn.LayerNorm(d), nn.Linear(d, K_MAX)) if cell_path else None
+        )
+        if cell_path:
+            nn.init.zeros_(self.cell_path[1].weight)
+            nn.init.zeros_(self.cell_path[1].bias)
 
     def fresh_parameters(self) -> list[nn.Parameter]:
         """The parameters Kumo has no counterpart for: view codes, summary, heads."""
         new = (self.view, self.summary_view, self.score, self.spectrum, self.members)
+        if self.cell_path is not None:
+            new = (*new, self.cell_path)
         return [self.summary, *(p for m in new for p in m.parameters())]
 
     def embed(
@@ -92,8 +105,11 @@ class KumoCCA(nn.Module):
         columns: torch.Tensor,
         views: int,
         view_ids: torch.Tensor,
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Stage 1: context rows (b, n, e), held-out views (b, m, M, e), sizes (b,).
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Stage 1's context rows, held-out views, held-out cells and sizes.
+
+        Context rows are (b, n, e), held-out views (b, m, M, e), held-out cells
+        after the last column attention (b, m, c, d) and sizes (b,).
 
         Inputs are those of :meth:`forward`; ``view_ids`` (b, M, 16) are the
         task's random view codes.
@@ -156,7 +172,7 @@ class KumoCCA(nn.Module):
                 )
         ctx_out = self.project(self.row_norm(ctx_out).flatten(-2))
         held_out = self.project(self.row_norm(held_out).flatten(-2))
-        return ctx_out, held_out, size
+        return ctx_out, held_out, h[:, n:], size
 
     def forward(
         self,
@@ -176,7 +192,7 @@ class KumoCCA(nn.Module):
         b, n, _ = context.shape
         m = queries.shape[1]
         view_ids = torch.randn(b, views, 16, device=context.device)
-        ctx, held, size = self.embed(
+        ctx, held, cells, size = self.embed(
             context, observed, queries, columns, views, view_ids
         )
         summary = self.summary + self.summary_view(view_ids)
@@ -185,6 +201,8 @@ class KumoCCA(nn.Module):
             t = layer(query=t, key_value=t[:, :n], seqused_key_value=size)
         t = self.icl_norm(t)
         scores = self.score(t[:, n : n + m * views].unflatten(1, (m, views)))
+        if self.cell_path is not None:
+            scores = scores + self.cell_path(_view_means(cells, columns, views))
         per_view = t[:, n + m * views :]
         both = torch.cat([per_view.mean(1), per_view.amax(1)], -1)
         out = self.spectrum(both).view(b, K_MAX, len(QUANTILES) + 1)
@@ -197,6 +215,16 @@ class KumoCCA(nn.Module):
             out[..., -1],
             members.mT,
         )
+
+
+def _view_means(cells: torch.Tensor, columns: torch.Tensor, views: int) -> torch.Tensor:
+    """Each view's mean cell over its present columns, (b, m, M, d).
+
+    Cells are (b, m, c, d) and columns (b, c), view-major.
+    """
+    own = columns.unflatten(1, (views, -1)).to(cells.dtype)
+    total = torch.einsum("bmvpd,bvp->bmvd", cells.unflatten(2, (views, -1)), own)
+    return total / own.sum(-1)[:, None, :, None]
 
 
 def _take(t: torch.Tensor, order: torch.Tensor) -> torch.Tensor:

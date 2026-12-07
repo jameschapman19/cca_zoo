@@ -34,7 +34,7 @@ def build(options: dict, start: bool = True) -> torch.nn.Module:
     With ``start`` it is initialised for training: Kumo-Tabular's released
     weights, or the CCAPFN checkpoint named by ``warm_from``; otherwise the
     weights are left for a checkpoint to fill. Runs from before ``body``
-    existed trained a CCAPFN.
+    existed trained a CCAPFN, and those from before ``cell_path`` had none.
     """
     body = options.get("body", "ccapfn")
     if body == "ccapfn":
@@ -45,7 +45,11 @@ def build(options: dict, start: bool = True) -> torch.nn.Module:
     # Imported here so that the CCAPFN alone needs no structured-data-models.
     from kumo_cca import KumoCCA
 
-    return KumoCCA("small", pretrained=start and body == "kumo")
+    return KumoCCA(
+        "small",
+        pretrained=start and body == "kumo",
+        cell_path=options.get("cell_path", False),
+    )
 
 
 def batch_size(rows: int, width: int, views: int, queries: int, cells: int) -> int:
@@ -261,6 +265,11 @@ def arguments() -> argparse.ArgumentParser:
         default="ccapfn",
         choices=("ccapfn", "kumo", "kumo-random"),
         help="our transformer, or Kumo-Tabular small with or without its weights",
+    )
+    parser.add_argument(
+        "--cell-path",
+        action="store_true",
+        help="with a Kumo body, also score each held-out view from its cells",
     )
     parser.add_argument("--d", type=int, default=128)
     parser.add_argument("--layers", type=int, default=6)
