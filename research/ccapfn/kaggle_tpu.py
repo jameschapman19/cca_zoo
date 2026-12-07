@@ -27,8 +27,11 @@ if importlib.util.find_spec("torch_xla") is None:
             "install",
             "-q",
             "torch==2.9.0",
-            "torch_xla[tpu]==2.9.0",
-            "-f",  # libtpu builds that PyPI lacks
+            "torch_xla==2.9.0",
+            # the [tpu] extra pins libtpu 0.0.21, which has no build for this
+            # Python; 0.0.21.1 is its patch release
+            "libtpu==0.0.21.1",
+            "-f",
             "https://storage.googleapis.com/libtpu-wheels/index.html",
             "-f",
             "https://storage.googleapis.com/libtpu-releases/index.html",
