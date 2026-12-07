@@ -6,9 +6,10 @@ without its dependencies so that pip leaves the image's PyTorch alone, and
 trains two-view tasks on every TPU chip, as one SPMD program, for a fixed time
 budget. The body starts from Kumo's released weights at a fine-tuning rate,
 and the parts Kumo lacks (view codes, summary tokens, heads) from scratch at a
-rate ten times higher, so the score loss warms up first. It first prints what
-the container shows of the TPU. Script kernels pushed through the API landed on
-the CPU image, so this is pushed as a one-cell notebook.
+rate ten times higher, so the score loss warms up first. Each held-out view
+is also scored straight from its cells, a path that starts at zero. It first
+prints what the container shows of the TPU. Script kernels pushed through the
+API landed on the CPU image, so this is pushed as a one-cell notebook.
 """
 
 import glob
@@ -18,7 +19,7 @@ import subprocess
 import sys
 import urllib.request
 
-COMMIT = "9da4656b57fe296a788bdb097e9aca8f07dc21d3"
+COMMIT = "8fcaf36897f67fc267bb03c2bc0fca58574db371"
 BASE = (
     f"https://raw.githubusercontent.com/jameschapman19/cca_zoo/{COMMIT}/research/ccapfn"
 )
@@ -47,6 +48,7 @@ subprocess.run(
         "train_tpu.py",
         "--body",
         "kumo",
+        "--cell-path",
         "--views",
         "2",
         "--rows",
