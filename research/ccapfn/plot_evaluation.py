@@ -3,7 +3,10 @@
 Each panel is one nonlinearity, with context rows on the x-axis and every
 metric averaged over view widths. Figures are sized for a slide's content box.
 
-Run: python plot_evaluation.py run/evaluation.json --out run
+With ``--log``, it also plots the training run's held-out correlation on its
+fixed check tasks against ridge CCA on the same tasks.
+
+Run: python plot_evaluation.py run/evaluation.json --log run/train_log.json
 """
 
 from __future__ import annotations
@@ -76,11 +79,56 @@ def _figure(
     return fig
 
 
+def _training(log: list[dict]) -> plt.Figure:
+    """Held-out correlation on the check tasks over training, one panel a kind."""
+    baseline = log[0]["ridge CCA (0.1), held-out component 1"]
+    checks = [e for e in log[1:] if "held-out component 1" in e]
+    hours = np.array([e["minutes"] / 60 for e in checks])
+    fig, axes = plt.subplots(1, 2, figsize=(13.33, 5.6), sharey=True)
+    for ax, kind in zip(axes, baseline):
+        ax.plot(
+            hours,
+            [e["held-out component 1"][kind] for e in checks],
+            color=BLUE,
+            linewidth=2,
+            label="CCAPFN",
+        )
+        ax.axhline(
+            baseline[kind],
+            color=ORANGE,
+            linewidth=2,
+            linestyle="--",
+            label="Ridge CCA, shrinkage 0.1",
+        )
+        ax.grid(axis="y", color=GRID, linewidth=0.8)
+        ax.set_axisbelow(True)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color(MUTED)
+        ax.tick_params(colors=MUTED, labelcolor=INK)
+        ax.set_xlabel("Training time (hours)", color=INK)
+        ax.set_title(KINDS[kind], color=INK, fontsize=13)
+    axes[0].set_ylabel("Held-out correlation, first pair", color=INK)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=2, frameon=False)
+    fig.suptitle(
+        f"Training on the check tasks ({len(checks)} checks, 32 tasks each)",
+        color=INK,
+        fontsize=15,
+        x=0.06,
+        ha="left",
+    )
+    fig.tight_layout(rect=(0, 0.08, 1, 0.95))
+    return fig
+
+
 def main() -> None:
-    """Read the results and write the two figures."""
+    """Read the results and write the figures."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("results")
     parser.add_argument("--out", default=".")
+    parser.add_argument("--log", help="a train_log.json, to plot training too")
     args = parser.parse_args()
     table = _table(json.loads(Path(args.results).read_text()))
     out = Path(args.out)
@@ -104,6 +152,10 @@ def main() -> None:
         "Mean absolute error",
         "Estimating the first canonical correlation",
     ).savefig(out / "spectrum_error.png", dpi=200)
+    if args.log:
+        _training(json.loads(Path(args.log).read_text())).savefig(
+            out / "training.png", dpi=200
+        )
 
 
 if __name__ == "__main__":
