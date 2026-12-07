@@ -1,10 +1,13 @@
-"""Kaggle script: train the multiview CCAPFN on 2 to 4 views on a TPU.
+"""Kaggle script: the depth ablation, a 12-layer CCAPFN on two views on a TPU.
 
 Fetches the code at a pinned commit, checks it is on the TPU VM image, finds
-the one checkpoint among the attached inputs, and trains on every TPU chip, as
-one SPMD program, for a fixed time budget. It first prints what the container
-shows of the TPU. Script kernels pushed through the API landed on the CPU
-image, so this is pushed as a one-cell notebook.
+the one checkpoint among the attached inputs, grows its 6 layers to 12 (the
+new layers start as the identity), and trains on every TPU chip, as one SPMD
+program, for a fixed time budget. Views, buckets, time and code match the
+6-layer GPU run ccapfn-mv2; half the cells per chip leave room for the depth.
+It first prints what the container shows of the TPU. Script kernels pushed
+through the API landed on the CPU image, so this is pushed as a one-cell
+notebook.
 """
 
 import glob
@@ -40,13 +43,17 @@ subprocess.run(
         sys.executable,
         "train_tpu.py",
         "--views",
-        "2,3,4",
+        "2",
+        "--layers",
+        "12",
         "--rows",
-        "64,256",
+        "32,64,128,256",
         "--widths",
-        "8,32",
+        "4,8,16,32",
+        "--cells",
+        "100000",
         "--minutes",
-        "400",
+        "480",
         "--score-warmup",
         "0",
         "--warm-from",
