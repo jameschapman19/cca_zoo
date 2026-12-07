@@ -19,6 +19,7 @@ Heads:
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import torch
@@ -180,13 +181,32 @@ def _monotone(raw: torch.Tensor) -> torch.Tensor:
 def warm_start(model: CCAPFN, checkpoint: Path) -> None:
     """Load a checkpoint into ``model``: a CCAPFN's whole, or run 4's shared parts.
 
+    A CCAPFN checkpoint may have fewer layers than ``model``, by a whole factor
+    k: its layer i becomes layer k * i, and the layers in between start as the
+    identity (their output projections are zero), so the deeper model computes
+    the same function as the checkpoint until training moves them.
+
     From the two-view toy (run 4), the X score head becomes the shared score
     head; its two-entry view embedding and Y score head have no counterpart,
     and the membership head and random view embedding start fresh.
     """
     state = torch.load(checkpoint, map_location="cpu")["model"]
     if "score.weight" in state:
-        model.load_state_dict(state)
+        have = 1 + max(int(k.split(".")[1]) for k in state if k.startswith("layers."))
+        step, rest = divmod(len(model.layers), have)
+        assert not rest, (have, len(model.layers))
+        state = {
+            re.sub(r"^layers\.(\d+)\.", lambda m: f"layers.{int(m[1]) * step}.", k): v
+            for k, v in state.items()
+        }
+        missing, unexpected = model.load_state_dict(state, strict=False)
+        assert not unexpected, unexpected
+        assert all(int(k.split(".")[1]) % step for k in missing), missing
+        for i, layer in enumerate(model.layers):
+            if i % step:
+                for out in (layer.col_out, layer.row_out, layer.mlp[2]):
+                    nn.init.zeros_(out.weight)
+                    nn.init.zeros_(out.bias)
         return
     state = {
         k.replace("score_x", "score"): v
