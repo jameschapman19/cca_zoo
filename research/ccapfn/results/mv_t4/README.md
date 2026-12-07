@@ -21,3 +21,13 @@ where rows are scarce; its 80% intervals cover the truth 65% of the time. Its
 held-out projections match or beat the cross-validated baselines at 0.5 to 1
 context rows per feature and trail them by up to 0.08 from 2 rows per feature
 up.
+
+`width_extrapolation.json` and `width_extrapolation.png` score the same model at
+64 and 128 features per view, beyond its training width of 32, with an ad hoc
+copy of the evaluation loop (32 tasks per cell, 128 held-out rows, linear and
+flow tasks, context rows within the training range). The plot shows the
+model's held-out correlation minus the better cross-validated baseline at every
+width. The model is level with or ahead of the baselines up to about 1 context
+row per feature at every width, and falls behind as rows per feature grow, the
+more so the wider the views. Its estimate of the first canonical correlation
+stays better than cross-validation at every width.
