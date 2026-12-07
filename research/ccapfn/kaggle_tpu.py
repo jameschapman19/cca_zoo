@@ -28,6 +28,10 @@ if importlib.util.find_spec("torch_xla") is None:
             "-q",
             "torch==2.9.0",
             "torch_xla[tpu]==2.9.0",
+            "-f",  # libtpu builds that PyPI lacks
+            "https://storage.googleapis.com/libtpu-wheels/index.html",
+            "-f",
+            "https://storage.googleapis.com/libtpu-releases/index.html",
         ],
         check=True,
     )
