@@ -13,7 +13,7 @@ import urllib.request
 
 import torch
 
-COMMIT = "55ec71c5a8066897fc9daf513a831507f28a1e4b"
+COMMIT = "3b9fd1c91cc912e4265a234119548f20903d7bdc"
 BASE = (
     f"https://raw.githubusercontent.com/jameschapman19/cca_zoo/{COMMIT}/research/ccapfn"
 )
