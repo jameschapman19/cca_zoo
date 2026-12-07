@@ -36,7 +36,12 @@ KINDS = {"linear": LINEAR, "monotone": MONOTONE, "flow": FLOW}
 def ridge_cca(
     x: torch.Tensor, y: torch.Tensor, shrinkage: float
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Batched ridge CCA's leading weights and the training means."""
+    """Batched ridge CCA's leading weights and the training means.
+
+    It works in float64: with fewer rows than features and little shrinkage,
+    float32 whitening is too ill-conditioned for the SVD to converge.
+    """
+    x, y = x.double(), y.double()
     mx, my = x.mean(1, keepdim=True), y.mean(1, keepdim=True)
     n = x.shape[1] - 1
 
@@ -83,7 +88,8 @@ def cv_rho1(
 ) -> torch.Tensor:
     """Cross-validated correlation of ridge CCA's first pair."""
     fold = torch.arange(x.shape[1]) % folds
-    u, v = torch.zeros(x.shape[:2]), torch.zeros(x.shape[:2])
+    u = torch.zeros(x.shape[:2], dtype=torch.float64)
+    v = torch.zeros(x.shape[:2], dtype=torch.float64)
     for f in range(folds):
         train, test = fold != f, fold == f
         wx, wy, mx, my = ridge_cca(x[:, train], y[:, train], shrinkage)
