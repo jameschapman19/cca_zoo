@@ -3,7 +3,7 @@
 For each nonlinearity (linear, monotone warps, coupling flows), view width and
 context size, fresh tasks from the prior are scored on 256 held-out rows:
 
-* the CCAPFN's component-1 held-out correlation;
+* the CCAPFN's component-1 held-out correlation, and each component's;
 * ridge CCA on the raw views, with the shrinkage chosen by 5-fold
   cross-validation on the context rows, and, as an optimistic bound on any
   tuned ridge CCA, on the held-out rows themselves;
@@ -168,6 +168,13 @@ def evaluate(
                     "pfn": float(
                         correlation(scores[:, 0, :, 0], scores[:, 1, :, 0]).mean()
                     ),
+                    "pfn_components": [
+                        float(
+                            correlation(scores[:, 0, :, k], scores[:, 1, :, k]).mean()
+                        )
+                        for k in range(scores.shape[3])
+                    ],
+                    "rho_components": rho.mean(0).tolist(),
                     "ridge_cv": float(ridge_cv.mean()),
                     "ridge_best": float(ridge_best.mean()),
                     "copula_cv": float(copula_cv.mean()),
