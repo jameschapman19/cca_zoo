@@ -1,11 +1,16 @@
 """A multiview CCAPFN: one transformer over a table holding every view.
 
-Context rows show every view they have. Each held-out row appears once per
-view with only that view visible, so a row's score in one view never sees its
-other views. Layers alternate attention across a row's cells and across rows,
-where rows attend to context rows only. Columns and views get random identity
+Context rows show every view they have, and their cells attend to the whole
+row. Held-out rows show every view too, but each cell attends only to its own
+view's cells of that row, so a row's score in one view never sees its other
+views. Layers alternate attention across a row's cells and across rows, where
+rows attend to context rows only. Columns and views get random identity
 embeddings drawn afresh for every task, so the model takes any number of views
 of any widths and treats both columns and views as unordered.
+
+Nothing about the context depends on the held-out rows, so ``fit`` runs the
+context once and keeps each layer's keys and values, and ``transform`` scores
+any number of held-out rows against them; ``forward`` does both.
 
 Heads:
 
@@ -20,6 +25,7 @@ Heads:
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 import torch
@@ -28,6 +34,7 @@ from prior import K_MAX, REAL
 from torch import nn
 
 QUANTILES = (0.1, 0.5, 0.9)
+KeysValues = tuple[torch.Tensor, torch.Tensor]
 
 
 class Layer(nn.Module):
@@ -41,42 +48,95 @@ class Layer(nn.Module):
         self.row_qkv, self.row_out = nn.Linear(d, 3 * d), nn.Linear(d, d)
         self.mlp = nn.Sequential(nn.Linear(d, 2 * d), nn.GELU(), nn.Linear(2 * d, d))
 
-    def _attend(
-        self,
-        h: torch.Tensor,
-        qkv: nn.Linear,
-        out: nn.Linear,
-        keys: int,
-        allowed: torch.Tensor,
-    ) -> torch.Tensor:
-        s, t, d = h.shape
-        q, k, v = (
-            qkv(h).view(s, t, 3, self.heads, d // self.heads).permute(2, 0, 3, 1, 4)
-        )
-        o = F.scaled_dot_product_attention(
-            q, k[:, :, :keys], v[:, :, :keys], attn_mask=allowed
-        )
-        return out(o.transpose(1, 2).reshape(s, t, d))
+    def _split(self, t: torch.Tensor) -> torch.Tensor:
+        """(s, t, d) to (s, heads, t, d / heads)."""
+        s, n, d = t.shape
+        return t.view(s, n, self.heads, d // self.heads).transpose(1, 2)
 
-    def forward(
-        self, x: torch.Tensor, n_ctx: int, columns: torch.Tensor, rows: torch.Tensor
-    ) -> torch.Tensor:
-        """Update (b, rows, columns, d) cells; the first n_ctx rows are context.
+    def _cells(self, h: torch.Tensor, keys: torch.Tensor) -> torch.Tensor:
+        """Attention among (s, c, d) cells, to the cells ``keys`` (s, c) marks."""
+        s, c, d = h.shape
+        q, k, v = (self._split(t) for t in self.col_qkv(h).chunk(3, -1))
+        o = F.scaled_dot_product_attention(q, k, v, attn_mask=keys[:, None, None])
+        return self.col_out(o.transpose(1, 2).reshape(s, c, d))
 
-        ``columns`` (b, c) and ``rows`` (b, n_ctx) mark which keys exist.
+    def _rows(
+        self, q: torch.Tensor, kv: KeysValues, rows: torch.Tensor
+    ) -> torch.Tensor:
+        """Attention from (b * c, heads, t, .) queries to the context rows.
+
+        ``rows`` (b, n) marks the context rows that exist.
+        """
+        s, _, t, _ = q.shape
+        keys = rows.repeat_interleave(s // rows.shape[0], 0)[:, None, None]
+        o = F.scaled_dot_product_attention(q, *kv, attn_mask=keys)
+        return self.row_out(o.transpose(1, 2).reshape(s, t, -1))
+
+    def context(
+        self, x: torch.Tensor, n: int, columns: torch.Tensor, rows: torch.Tensor
+    ) -> tuple[torch.Tensor, KeysValues]:
+        """Update the n context rows and the summary row, x (b, n + 1, c, d).
+
+        Returns them and this layer's keys and values over the context rows,
+        each (b * c, heads, n, d / heads). ``columns`` (b, c) and ``rows``
+        (b, n) mark which columns and context rows exist.
         """
         b, r, c, d = x.shape
-        h = self.norms[0](x).reshape(b * r, c, d)
-        allowed = columns[:, None, None, None].expand(b, r, 1, 1, c)
-        x = x + self._attend(
-            h, self.col_qkv, self.col_out, c, allowed.reshape(b * r, 1, 1, c)
-        ).view(b, r, c, d)
+        keys = columns[:, None].expand(b, r, c).reshape(b * r, c)
+        x = x + self._cells(self.norms[0](x).reshape(b * r, c, d), keys).view(x.shape)
         h = self.norms[1](x).transpose(1, 2).reshape(b * c, r, d)
-        allowed = rows[:, None, None, None].expand(b, c, 1, 1, n_ctx)
-        x = x + self._attend(
-            h, self.row_qkv, self.row_out, n_ctx, allowed.reshape(b * c, 1, 1, n_ctx)
-        ).view(b, c, r, d).transpose(1, 2)
+        q, k, v = (self._split(t) for t in self.row_qkv(h).chunk(3, -1))
+        kv = (k[:, :, :n], v[:, :, :n])
+        x = x + self._rows(q, kv, rows).view(b, c, r, d).transpose(1, 2)
+        return x + self.mlp(self.norms[2](x)), kv
+
+    def held_out(
+        self,
+        x: torch.Tensor,
+        views: int,
+        columns: torch.Tensor,
+        rows: torch.Tensor,
+        kv: KeysValues,
+    ) -> torch.Tensor:
+        """Update held-out rows x (b, m, c, d), each view's cells on their own."""
+        b, m, c, d = x.shape
+        width = c // views
+        keys = columns.view(b, 1, views, width).expand(b, m, views, width)
+        h = self.norms[0](x).reshape(b * m * views, width, d)
+        x = x + self._cells(h, keys.reshape(-1, width)).view(x.shape)
+        h = self.norms[1](x).transpose(1, 2).reshape(b * c, m, d)
+        q = self._split(F.linear(h, self.row_qkv.weight[:d], self.row_qkv.bias[:d]))
+        x = x + self._rows(q, kv, rows).view(b, c, m, d).transpose(1, 2)
         return x + self.mlp(self.norms[2](x))
+
+
+def _standard(t: torch.Tensor, mean: torch.Tensor, std: torch.Tensor) -> torch.Tensor:
+    """Rows (b, ., c) standardised by context statistics, clipped to [-8, 8]."""
+    return ((t - mean[:, None]) / std[:, None]).clamp(-8, 8)
+
+
+def _own(columns: torch.Tensor, views: int) -> torch.Tensor:
+    """(b, M, c) indicator of each view's existing columns."""
+    c = columns.shape[1]
+    view_of = torch.arange(c, device=columns.device) // (c // views)
+    own = view_of == torch.arange(views, device=columns.device)[:, None]
+    return own[None] & columns[:, None]
+
+
+@dataclass
+class Fitted:
+    """A batch of contexts run through the model, ready to score held-out rows."""
+
+    mean: torch.Tensor  # (b, c) context means and spreads, for standardising
+    std: torch.Tensor
+    ids: torch.Tensor  # (b, c, d) the view and column embeddings drawn
+    columns: torch.Tensor  # (b, c)
+    rows: torch.Tensor  # (b, n) context rows that exist
+    views: int
+    keys: list[KeysValues]  # per layer, over the context rows
+    quantiles: torch.Tensor  # (b, K, 3)
+    logits: torch.Tensor  # (b, K) whether each component is real
+    members: torch.Tensor  # (b, K, M) membership logits
 
 
 class CCAPFN(nn.Module):
@@ -116,60 +176,60 @@ class CCAPFN(nn.Module):
         queries (b, m, c) and columns (b, c), with c = M * P and view v in
         columns v*P to (v+1)*P.
         """
+        fitted = self.fit(context, observed, columns, views)
+        scores = self.transform(fitted, queries)
+        return scores, fitted.quantiles, fitted.logits, fitted.members
+
+    def fit(
+        self,
+        context: torch.Tensor,
+        observed: torch.Tensor,
+        columns: torch.Tensor,
+        views: int,
+    ) -> Fitted:
+        """Run the context rows and the summary row through every layer."""
         b, n, c = context.shape
-        m, device = queries.shape[1], context.device
-        view_of = torch.arange(c, device=device) // (c // views)
+        device = context.device
         count = observed.sum(1).clamp_min(2)
         mean = (context * observed).sum(1) / count
         var = (((context - mean[:, None]) * observed) ** 2).sum(1) / (count - 1)
         std = var.sqrt() + 1e-6
-
-        def standard(t: torch.Tensor) -> torch.Tensor:
-            return ((t - mean[:, None]) / std[:, None]).clamp(-8, 8)
-
-        own = view_of == torch.arange(views, device=device)[:, None]  # (M, c)
-        copies = standard(queries)[:, None].expand(b, views, m, c)
-        shown = (own[None, :, None] & columns[:, None, None]).expand(b, views, m, c)
-        values = torch.cat(
-            [
-                standard(context),
-                copies.reshape(b, views * m, c),
-                torch.zeros(b, 1, c, device=device),
-            ],
-            1,
-        )
-        shown = torch.cat(
-            [
-                observed,
-                shown.reshape(b, views * m, c),
-                torch.zeros(b, 1, c, dtype=torch.bool, device=device),
-            ],
-            1,
-        )
-        tokens = torch.where(
-            shown[..., None], self.value(values[..., None]), self.masked
-        )
-        last = torch.arange(values.shape[1], device=device) == values.shape[1] - 1
-        tokens = torch.where(last[None, :, None, None], self.summary, tokens)
+        view_of = torch.arange(c, device=device) // (c // views)
+        # The residual stream is float32 under autocast; XLA's autocast would
+        # otherwise leave it in bfloat16, which its layer norm rejects.
         ids = self.view(torch.randn(b, views, 16, device=device))[:, view_of]
-        ids = ids + self.column(torch.randn(b, c, 16, device=device))
-        h = tokens + ids[:, None]
-        rows = observed.any(2)
+        ids = (ids + self.column(torch.randn(b, c, 16, device=device))).float()
+        values = self.value(_standard(context, mean, std)[..., None]).float()
+        tokens = torch.where(observed[..., None], values, self.masked)
+        h = torch.cat([tokens, self.summary.expand(b, 1, c, -1)], 1) + ids[:, None]
+        rows, keys = observed.any(2), []
         for layer in self.layers:
-            h = layer(h, n, columns, rows)
-        h = self.norm(h)
-        mine = (own[None] & columns[:, None]).to(h.dtype)  # (b, M, c)
-        cells = h[:, n : n + views * m].reshape(b, views, m, c, -1)
-        pooled = torch.einsum("bvmcd,bvc->bvmd", cells, mine)
-        scores = self.score(pooled / mine.sum(-1)[:, :, None, None])
-        per_view = torch.einsum("bcd,bvc->bvd", h[:, -1], mine)
+            h, kv = layer.context(h, n, columns, rows)
+            keys.append(kv)
+        mine = _own(columns, views).to(h.dtype)
+        per_view = torch.einsum("bcd,bvc->bvd", self.norm(h[:, -1]), mine)
         per_view = per_view / mine.sum(-1)[..., None]
         both = torch.cat([per_view.mean(1), per_view.amax(1)], -1)
         out = self.spectrum(both).view(b, K_MAX, len(QUANTILES) + 1)
         members = self.members(
             torch.cat([per_view, both[:, None].expand(-1, views, -1)], -1)
         )
-        return scores, _monotone(out[..., :-1]), out[..., -1], members.mT
+        return Fitted(
+            mean, std, ids, columns, rows, views, keys,
+            _monotone(out[..., :-1]), out[..., -1], members.mT,
+        )  # fmt: skip
+
+    def transform(self, fitted: Fitted, queries: torch.Tensor) -> torch.Tensor:
+        """Scores (b, M, m, K) of held-out rows (b, m, c) with every view."""
+        shown = fitted.columns[:, None, :, None]
+        standard = _standard(queries, fitted.mean, fitted.std)
+        values = self.value(standard[..., None]).float()
+        h = torch.where(shown, values, self.masked) + fitted.ids[:, None]
+        for layer, kv in zip(self.layers, fitted.keys, strict=True):
+            h = layer.held_out(h, fitted.views, fitted.columns, fitted.rows, kv)
+        mine = _own(fitted.columns, fitted.views).to(h.dtype)
+        pooled = torch.einsum("bmcd,bvc->bvmd", self.norm(h), mine)
+        return self.score(pooled / mine.sum(-1)[:, :, None, None])
 
 
 def _monotone(raw: torch.Tensor) -> torch.Tensor:

@@ -148,6 +148,9 @@ def train(args: argparse.Namespace) -> None:
         if distributed
         else model
     )
+    if args.compile:
+        torch._dynamo.config.cache_size_limit = 64  # a graph per shape bucket
+        ddp = torch.compile(ddp, dynamic=False)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
     amp = args.amp and device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
@@ -238,6 +241,9 @@ def arguments() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--amp", action="store_true", help="half precision on CUDA devices"
+    )
+    parser.add_argument(
+        "--compile", action="store_true", help="compile the model with torch.compile"
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--log-every", type=int, default=100)
