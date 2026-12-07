@@ -1,8 +1,9 @@
-"""Kaggle script: train the multiview CCAPFN from run 4's weights on every GPU.
+"""Kaggle script: continue training the CCAPFN from a checkpoint on every GPU.
 
-Fetches the code at a pinned commit, finds run 4's checkpoint among the
-attached inputs, and trains two-view tasks for a fixed time budget under
-torchrun, one process per GPU, in half precision.
+Fetches the code at a pinned commit, finds the one checkpoint among the attached
+inputs (a CCAPFN run's, or run 4's), and trains two-view tasks for a fixed time
+budget under torchrun, one process per GPU, in half precision. The score loss
+starts at EY, without the warm-up, as the checkpoint already makes scores.
 """
 
 import glob
@@ -31,7 +32,9 @@ subprocess.run(
         "--views",
         "2",
         "--minutes",
-        "420",
+        "480",
+        "--score-warmup",
+        "0",
         "--amp",
         "--warm-from",
         checkpoint,

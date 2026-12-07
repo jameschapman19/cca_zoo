@@ -1,7 +1,7 @@
 """Kaggle script: train the multiview CCAPFN on 2 to 4 views on a TPU.
 
 Fetches the code at a pinned commit, checks it is on the TPU VM image, finds
-run 4's checkpoint among the attached inputs, and trains on every TPU chip, as
+the one checkpoint among the attached inputs, and trains on every TPU chip, as
 one SPMD program, for a fixed time budget. It first prints what the container
 shows of the TPU. Script kernels pushed through the API landed on the CPU
 image, so this is pushed as a one-cell notebook.
@@ -47,6 +47,8 @@ subprocess.run(
         "8,32",
         "--minutes",
         "400",
+        "--score-warmup",
+        "0",
         "--warm-from",
         checkpoint,
         "--out",

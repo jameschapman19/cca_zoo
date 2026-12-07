@@ -178,13 +178,16 @@ def _monotone(raw: torch.Tensor) -> torch.Tensor:
 
 
 def warm_start(model: CCAPFN, checkpoint: Path) -> None:
-    """Load a two-view toy checkpoint (run 4) into the shared parts of ``model``.
+    """Load a checkpoint into ``model``: a CCAPFN's whole, or run 4's shared parts.
 
-    The toy's X score head becomes the shared score head; its two-entry view
-    embedding and Y score head have no counterpart, and the membership head and
-    random view embedding start fresh.
+    From the two-view toy (run 4), the X score head becomes the shared score
+    head; its two-entry view embedding and Y score head have no counterpart,
+    and the membership head and random view embedding start fresh.
     """
     state = torch.load(checkpoint, map_location="cpu")["model"]
+    if "score.weight" in state:
+        model.load_state_dict(state)
+        return
     state = {
         k.replace("score_x", "score"): v
         for k, v in state.items()
