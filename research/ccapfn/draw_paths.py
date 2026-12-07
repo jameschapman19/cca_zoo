@@ -7,8 +7,6 @@ Kumo works on cells for four layers, then squeezes rows into vectors.
 Run: python draw_paths.py figures/paths
 """
 
-# ruff: noqa: RUF001  (figure text uses typographic dashes and signs)
-
 from __future__ import annotations
 
 import argparse
@@ -57,7 +55,7 @@ def table(ax: Axes, x0: float, routes: list[str]) -> None:
             color=MUTED,
             lw=1.0,
         )
-        say(ax, gx - 0.18, (hi + lo) / 2, name, 9.5, INK, "semibold", ha="right")  # fmt: skip
+        say(ax, gx - 0.18, (hi + lo) / 2, name, 9.5, INK, "semibold", ha="right")
     # 1: a context row, whole.
     outline(ax, gx, rows[1] - CELL, right - gx, CELL)
     badge(ax, right + 0.17, rows[1] - CELL / 2, 1)
