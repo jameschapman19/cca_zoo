@@ -23,11 +23,12 @@ import torch
 import torch_xla
 import torch_xla.distributed.spmd as xs
 import torch_xla.runtime as xr
-from model import CCAPFN, ey_loss, spectrum_loss, warm_start, warmup_loss
+from model import ey_loss, spectrum_loss, warmup_loss
 from prior import Tasks, sample
 from train import (
     arguments,
     batch_size,
+    build,
     pick,
     ridge_cca_heldout,
     set_rate,
@@ -56,10 +57,7 @@ def main() -> None:
     device = torch_xla.device()
     print(json.dumps({"device": xr.device_type(), "chips": chips}), flush=True)
     torch.manual_seed(args.seed)
-    model = CCAPFN(args.d, args.layers, args.heads)
-    if args.warm_from:
-        warm_start(model, Path(args.warm_from))
-    model.to(device)
+    model = build(vars(args)).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
     g = torch.Generator().manual_seed(args.seed)
     out = Path(args.out)

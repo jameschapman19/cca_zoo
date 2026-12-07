@@ -115,6 +115,16 @@ def _standard(t: torch.Tensor, mean: torch.Tensor, std: torch.Tensor) -> torch.T
     return ((t - mean[:, None]) / std[:, None]).clamp(-8, 8)
 
 
+def moments(
+    context: torch.Tensor, observed: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Each column's mean and spread (b, c) over its observed context rows."""
+    count = observed.sum(1).clamp_min(2)
+    mean = (context * observed).sum(1) / count
+    var = (((context - mean[:, None]) * observed) ** 2).sum(1) / (count - 1)
+    return mean, var.sqrt() + 1e-6
+
+
 def _own(columns: torch.Tensor, views: int) -> torch.Tensor:
     """(b, M, c) indicator of each view's existing columns."""
     c = columns.shape[1]
@@ -190,10 +200,7 @@ class CCAPFN(nn.Module):
         """Run the context rows and the summary row through every layer."""
         b, n, c = context.shape
         device = context.device
-        count = observed.sum(1).clamp_min(2)
-        mean = (context * observed).sum(1) / count
-        var = (((context - mean[:, None]) * observed) ** 2).sum(1) / (count - 1)
-        std = var.sqrt() + 1e-6
+        mean, std = moments(context, observed)
         view_of = torch.arange(c, device=device) // (c // views)
         # The residual stream is float32 under autocast; XLA's autocast would
         # otherwise leave it in bfloat16, which its layer norm rejects.

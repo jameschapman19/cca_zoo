@@ -25,9 +25,8 @@ import json
 from pathlib import Path
 
 import torch
-from model import CCAPFN
 from prior import FLOW, LINEAR, MONOTONE, REAL, sample
-from train import correlation
+from train import build, correlation
 
 GRID = (0.0, 0.1, 0.3, 0.5, 0.7, 0.9, 0.99)
 KINDS = {"linear": LINEAR, "monotone": MONOTONE, "flow": FLOW}
@@ -114,7 +113,7 @@ def tuned_ridge(
 
 @torch.no_grad()
 def evaluate(
-    model: CCAPFN, tasks_per_cell: int, device: torch.device, path: Path
+    model: torch.nn.Module, tasks_per_cell: int, device: torch.device, path: Path
 ) -> None:
     """Metrics per (nonlinearity, width, context rows) cell, saved to ``path``.
 
@@ -209,7 +208,7 @@ def main() -> None:
     args = parser.parse_args()
     state = torch.load(args.checkpoint, map_location="cpu")
     trained = state["args"]
-    model = CCAPFN(trained["d"], trained["layers"], trained["heads"])
+    model = build(trained, start=False)
     model.load_state_dict(state["model"])
     device = torch.device(args.device)
     evaluate(model.to(device), args.tasks, device, Path(args.out, "evaluation.json"))

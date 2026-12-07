@@ -28,6 +28,26 @@ ROWS = (32, 64, 128, 256)
 WIDTHS = (4, 8, 16, 32)
 
 
+def build(options: dict, start: bool = True) -> torch.nn.Module:
+    """The model a run's options describe.
+
+    With ``start`` it is initialised for training: Kumo-Tabular's released
+    weights, or the CCAPFN checkpoint named by ``warm_from``; otherwise the
+    weights are left for a checkpoint to fill. Runs from before ``body``
+    existed trained a CCAPFN.
+    """
+    body = options.get("body", "ccapfn")
+    if body == "ccapfn":
+        model = CCAPFN(options["d"], options["layers"], options["heads"])
+        if start and options["warm_from"]:
+            warm_start(model, Path(options["warm_from"]))
+        return model
+    # Imported here so that the CCAPFN alone needs no structured-data-models.
+    from kumo_cca import KumoCCA
+
+    return KumoCCA("small", pretrained=start and body == "kumo")
+
+
 def batch_size(rows: int, width: int, views: int, queries: int, cells: int) -> int:
     """Tasks per batch so that a batch holds about ``cells`` table cells."""
     per_task = (rows + queries + 1) * views * width
@@ -62,7 +82,7 @@ def ridge_cca_heldout(tasks: Tasks, shrinkage: float = 0.1) -> torch.Tensor:
 
 @torch.no_grad()
 def validate(
-    model: CCAPFN,
+    model: torch.nn.Module,
     sets: dict[str, Tasks],
     amp: bool,
     device_type: str = "cuda",
@@ -116,13 +136,16 @@ def set_rate(
     progress = min(1.0, max(step / args.steps, minutes / args.minutes))
     for group in opt.param_groups:
         group["lr"] = (
-            args.lr * min(1.0, step / 500) * 0.5 * (1 + math.cos(math.pi * progress))
+            args.lr
+            * min(1.0, step / args.warmup)
+            * 0.5
+            * (1 + math.cos(math.pi * progress))
         )
 
 
 def _update(
     loss: torch.Tensor,
-    model: CCAPFN,
+    model: torch.nn.Module,
     opt: torch.optim.Optimizer,
     scaler: torch.amp.GradScaler,
 ) -> None:
@@ -139,10 +162,7 @@ def train(args: argparse.Namespace) -> None:
     """Fit the model, logging, validating and checkpointing from process 0."""
     rank, device, distributed = _process(args)
     torch.manual_seed(args.seed * 100 + rank)
-    model = CCAPFN(args.d, args.layers, args.heads)
-    if args.warm_from:
-        warm_start(model, Path(args.warm_from))
-    model.to(device)
+    model = build(vars(args)).to(device)
     ddp = (
         torch.nn.parallel.DistributedDataParallel(model, device_ids=[device.index])
         if distributed
@@ -225,10 +245,19 @@ def arguments() -> argparse.ArgumentParser:
     parser.add_argument("--max-rows", type=int, default=ROWS[-1])
     parser.add_argument("--max-width", type=int, default=WIDTHS[-1])
     parser.add_argument("--queries", type=int, default=64)
+    parser.add_argument(
+        "--body",
+        default="ccapfn",
+        choices=("ccapfn", "kumo", "kumo-random"),
+        help="our transformer, or Kumo-Tabular small with or without its weights",
+    )
     parser.add_argument("--d", type=int, default=128)
     parser.add_argument("--layers", type=int, default=6)
     parser.add_argument("--heads", type=int, default=4)
     parser.add_argument("--lr", type=float, default=3e-4)
+    parser.add_argument(
+        "--warmup", type=int, default=500, help="steps of learning-rate warm-up"
+    )
     parser.add_argument("--spectrum-weight", type=float, default=1.0)
     parser.add_argument(
         "--score-warmup",
