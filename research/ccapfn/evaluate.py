@@ -4,8 +4,9 @@ For each nonlinearity (linear, monotone warps, coupling flows), view width and
 context size, fresh tasks from the prior are scored on 256 held-out rows:
 
 * the CCAPFN's component-1 held-out correlation;
-* ridge CCA on the raw views, with the shrinkage chosen on the held-out rows
-  themselves, so an optimistic bound on any tuned ridge CCA;
+* ridge CCA on the raw views, with the shrinkage chosen by 5-fold
+  cross-validation on the context rows, and, as an optimistic bound on any
+  tuned ridge CCA, on the held-out rows themselves;
 * the same after a rank-based normal-scores transform per column (copula CCA),
   which undoes monotone warps;
 * the same on the views before any nonlinearity, an oracle that knows the maps;
@@ -50,15 +51,15 @@ def ridge_cca(
     return wx @ left[..., :1], wy @ right.mT[..., :1], mx, my
 
 
-def best_ridge(
+def heldout_by_shrinkage(
     x: torch.Tensor, y: torch.Tensor, xt: torch.Tensor, yt: torch.Tensor
 ) -> torch.Tensor:
-    """Held-out correlation of ridge CCA at the best shrinkage per task."""
+    """Held-out correlation of ridge CCA's first pair, (len(GRID), b)."""
     scores = []
     for s in GRID:
         wx, wy, mx, my = ridge_cca(x, y, s)
         scores.append(correlation(((xt - mx) @ wx)[..., 0], ((yt - my) @ wy)[..., 0]))
-    return torch.stack(scores).amax(0)
+    return torch.stack(scores)
 
 
 def normal_scores(
@@ -77,20 +78,35 @@ def normal_scores(
     return transform(context), transform(rows)
 
 
-def cv_rho1(x: torch.Tensor, y: torch.Tensor, folds: int = 5) -> torch.Tensor:
-    """Cross-validated correlation of ridge CCA's (shrinkage 0.1) first pair."""
+def cv_rho1(
+    x: torch.Tensor, y: torch.Tensor, shrinkage: float = 0.1, folds: int = 5
+) -> torch.Tensor:
+    """Cross-validated correlation of ridge CCA's first pair."""
     fold = torch.arange(x.shape[1]) % folds
     u, v = torch.zeros(x.shape[:2]), torch.zeros(x.shape[:2])
     for f in range(folds):
         train, test = fold != f, fold == f
-        wx, wy, mx, my = ridge_cca(x[:, train], y[:, train], 0.1)
+        wx, wy, mx, my = ridge_cca(x[:, train], y[:, train], shrinkage)
         u[:, test] = ((x[:, test] - mx) @ wx)[..., 0]
         v[:, test] = ((y[:, test] - my) @ wy)[..., 0]
     return correlation(u, v)
 
 
+def tuned_ridge(
+    x: torch.Tensor, y: torch.Tensor, xt: torch.Tensor, yt: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Held-out correlation of ridge CCA at a cross-validated and the best shrinkage.
+
+    The first chooses the shrinkage by 5-fold cross-validation on the context
+    rows, as a practitioner can; the second chooses it on the held-out rows, an
+    optimistic bound. Each is (b,).
+    """
+    heldout = heldout_by_shrinkage(x, y, xt, yt)
+    chosen = torch.stack([cv_rho1(x, y, s) for s in GRID]).argmax(0)
+    return heldout.gather(0, chosen[None])[0], heldout.amax(0)
+
+
 @torch.no_grad()
-@torch.inference_mode()
 def evaluate(model: CCAPFN, tasks_per_cell: int, device: torch.device) -> dict:
     """Metrics per (nonlinearity, width, context rows) cell."""
     model.eval()
@@ -130,15 +146,21 @@ def evaluate(model: CCAPFN, tasks_per_cell: int, device: torch.device) -> dict:
                 lx, ly = t.linear_context[..., :width], t.linear_context[..., width:]
                 lxt, lyt = t.linear_queries[..., :width], t.linear_queries[..., width:]
                 rho = t.strength
+                ridge_cv, ridge_best = tuned_ridge(x, y, xt, yt)
+                copula_cv, copula_best = tuned_ridge(xr, yr, xtr, ytr)
                 q = quantiles[:, 0]
                 results[f"{kind_name}/{width}/{rows}"] = {
                     "rho1": float(rho[:, 0].mean()),
                     "pfn": float(
                         correlation(scores[:, 0, :, 0], scores[:, 1, :, 0]).mean()
                     ),
-                    "ridge_best": float(best_ridge(x, y, xt, yt).mean()),
-                    "copula_best": float(best_ridge(xr, yr, xtr, ytr).mean()),
-                    "oracle_best": float(best_ridge(lx, ly, lxt, lyt).mean()),
+                    "ridge_cv": float(ridge_cv.mean()),
+                    "ridge_best": float(ridge_best.mean()),
+                    "copula_cv": float(copula_cv.mean()),
+                    "copula_best": float(copula_best.mean()),
+                    "oracle_best": float(
+                        heldout_by_shrinkage(lx, ly, lxt, lyt).amax(0).mean()
+                    ),
                     "pfn_mae": float((q[:, 1] - rho[:, 0]).abs().mean()),
                     "cv_copula_mae": float((cv_rho1(xr, yr) - rho[:, 0]).abs().mean()),
                     "pfn_cover80": float(

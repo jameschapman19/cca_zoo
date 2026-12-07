@@ -1,7 +1,8 @@
 """Plot ``evaluate.py``'s results: held-out correlation and spectrum error.
 
-Each panel is one nonlinearity, with context rows on the x-axis and every
-metric averaged over view widths. Figures are sized for a slide's content box.
+Each panel is one nonlinearity. The x-axis is context rows per feature, over
+both views, and cells with the same ratio are averaged. Figures are sized for a
+slide's content box.
 
 With ``--log``, it also plots the training run's held-out correlation on its
 fixed check tasks against ridge CCA on the same tasks.
@@ -24,12 +25,15 @@ BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
 
 
 def _table(results: dict) -> dict[str, dict[str, np.ndarray]]:
-    """Metric arrays (rows,) per kind, averaged over widths."""
-    rows = sorted({int(k.split("/")[2]) for k in results})
-    widths = sorted({int(k.split("/")[1]) for k in results})
-    out = {"rows": np.array(rows)}
+    """Metric arrays per kind, by rows per feature, averaged over equal ratios."""
+    ratio = {k: int(k.split("/")[2]) / (2 * int(k.split("/")[1])) for k in results}
+    ratios = sorted(set(ratio.values()))
+    out = {"ratio": np.array(ratios)}
     for kind in KINDS:
-        cells = [[results[f"{kind}/{w}/{r}"] for w in widths] for r in rows]
+        cells = [
+            [v for k, v in results.items() if k.split("/")[0] == kind and ratio[k] == r]
+            for r in ratios
+        ]
         out[kind] = {
             metric: np.array([np.mean([c[metric] for c in cell]) for cell in cells])
             for metric in cells[0][0]
@@ -37,9 +41,9 @@ def _table(results: dict) -> dict[str, dict[str, np.ndarray]]:
     return out
 
 
-def _style(ax: plt.Axes, rows: np.ndarray) -> None:
+def _style(ax: plt.Axes, ratios: np.ndarray) -> None:
     ax.set_xscale("log", base=2)
-    ax.set_xticks(rows, [str(r) for r in rows])
+    ax.set_xticks(ratios, [f"{r:g}" for r in ratios])
     ax.minorticks_off()
     ax.grid(axis="y", color=GRID, linewidth=0.8)
     ax.set_axisbelow(True)
@@ -48,7 +52,7 @@ def _style(ax: plt.Axes, rows: np.ndarray) -> None:
     for side in ("left", "bottom"):
         ax.spines[side].set_color(MUTED)
     ax.tick_params(colors=MUTED, labelcolor=INK)
-    ax.set_xlabel("Context rows", color=INK)
+    ax.set_xlabel("Context rows per feature", color=INK)
 
 
 def _figure(
@@ -56,11 +60,11 @@ def _figure(
 ) -> plt.Figure:
     """One panel per kind; series are (metric, label, colour, linestyle)."""
     fig, axes = plt.subplots(1, 3, figsize=(13.33, 5.6), sharey=True)
-    rows = table["rows"]
+    ratios = table["ratio"]
     for ax, (kind, name) in zip(axes, KINDS.items()):
         for metric, label, colour, style in series:
             ax.plot(
-                rows,
+                ratios,
                 table[kind][metric],
                 color=colour,
                 linestyle=style,
@@ -69,13 +73,15 @@ def _figure(
                 markersize=6,
                 label=label,
             )
-        _style(ax, rows)
+        _style(ax, ratios)
         ax.set_title(name, color=INK, fontsize=13)
     axes[0].set_ylabel(ylabel, color=INK)
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=len(series), frameon=False)
+    fig.legend(
+        handles, labels, loc="lower center", ncol=min(len(series), 3), frameon=False
+    )
     fig.suptitle(title, color=INK, fontsize=15, x=0.06, ha="left")
-    fig.tight_layout(rect=(0, 0.08, 1, 0.95))
+    fig.tight_layout(rect=(0, 0.12, 1, 0.95))
     return fig
 
 
@@ -136,8 +142,10 @@ def main() -> None:
         table,
         [
             ("pfn", "CCAPFN (one forward pass)", BLUE, "-"),
-            ("ridge_best", "Ridge CCA, shrinkage tuned on test", ORANGE, "-"),
-            ("copula_best", "Rank-Gaussian ridge CCA, tuned on test", AQUA, "-"),
+            ("ridge_cv", "Ridge CCA, 5-fold CV", ORANGE, "-"),
+            ("copula_cv", "Rank-Gaussian ridge CCA, 5-fold CV", AQUA, "-"),
+            ("ridge_best", "Ridge CCA, tuned on test", ORANGE, "--"),
+            ("copula_best", "Rank-Gaussian, tuned on test", AQUA, "--"),
             ("rho1", "True first correlation", MUTED, ":"),
         ],
         "Held-out correlation, first pair",
