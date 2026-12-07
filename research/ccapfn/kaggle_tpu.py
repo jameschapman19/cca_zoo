@@ -1,9 +1,10 @@
 """Kaggle script: train the multiview CCAPFN on 2 to 4 views on a TPU.
 
-Fetches the code at a pinned commit, installs PyTorch/XLA if the image lacks
-it, finds run 4's checkpoint among the attached inputs, and trains on every
-TPU chip, as one SPMD program, for a fixed time budget. It first prints what
-the container shows of the TPU, since that decides whether libtpu finds it.
+Fetches the code at a pinned commit, checks it is on the TPU VM image, finds
+run 4's checkpoint among the attached inputs, and trains on every TPU chip, as
+one SPMD program, for a fixed time budget. It first prints what the container
+shows of the TPU. Script kernels pushed through the API landed on the CPU
+image, so this is pushed as a one-cell notebook.
 """
 
 import glob
@@ -19,39 +20,10 @@ BASE = (
 )
 for name in ("prior.py", "model.py", "train.py", "train_tpu.py"):
     urllib.request.urlretrieve(f"{BASE}/{name}", name)
+# Kaggle's TPU VM image ships PyTorch/XLA. Without it this is the CPU image,
+# where libtpu stalls for hours on instance metadata instead of failing.
 if importlib.util.find_spec("torch_xla") is None:
-    # the CPU wheel: PyPI's default build drags in gigabytes of CUDA libraries
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "-q",
-            "torch==2.9.0",
-            "--index-url",
-            "https://download.pytorch.org/whl/cpu",
-        ],
-        check=True,
-    )
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "-q",
-            "torch_xla==2.9.0",
-            # the [tpu] extra pins libtpu 0.0.21, which has no build for this
-            # Python; 0.0.21.1 is its patch release
-            "libtpu==0.0.21.1",
-            "-f",
-            "https://storage.googleapis.com/libtpu-wheels/index.html",
-            "-f",
-            "https://storage.googleapis.com/libtpu-releases/index.html",
-        ],
-        check=True,
-    )
+    raise RuntimeError("no PyTorch/XLA, so this session is not on the TPU VM image")
 print({k: v for k, v in os.environ.items() if "TPU" in k or "XLA" in k}, flush=True)
 print(glob.glob("/dev/accel*") + glob.glob("/dev/vfio/*"), flush=True)
 subprocess.run(
