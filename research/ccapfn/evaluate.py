@@ -38,7 +38,9 @@ def ridge_cca(
     """Batched ridge CCA's leading weights and the training means.
 
     It works in float64: with fewer rows than features and little shrinkage,
-    float32 whitening is too ill-conditioned for the SVD to converge.
+    float32 whitening is too ill-conditioned. Even in float64 LAPACK's SVD can
+    fail to converge there, so the leading singular pair of the whitened
+    cross-covariance comes from the top eigenvector of its Gram matrix.
     """
     x, y = x.double(), y.double()
     mx, my = x.mean(1, keepdim=True), y.mean(1, keepdim=True)
@@ -51,8 +53,11 @@ def ridge_cca(
 
     wx = inv_sqrt((x - mx).mT @ (x - mx) / n)
     wy = inv_sqrt((y - my).mT @ (y - my) / n)
-    left, _, right = torch.linalg.svd(wx @ ((x - mx).mT @ (y - my) / n) @ wy)
-    return wx @ left[..., :1], wy @ right.mT[..., :1], mx, my
+    m = wx @ ((x - mx).mT @ (y - my) / n) @ wy
+    right = torch.linalg.eigh(m.mT @ m).eigenvectors[..., -1:]
+    left = m @ right
+    left = left / left.norm(dim=1, keepdim=True)
+    return wx @ left, wy @ right, mx, my
 
 
 def heldout_by_shrinkage(
