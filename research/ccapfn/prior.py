@@ -30,6 +30,7 @@ import torch
 K_MAX = 4  # components the model gives
 REAL = 0.1  # a component at least this strong counts as real
 LINEAR, MONOTONE, FLOW = 0, 1, 2  # the nonlinearity a task gets
+KINDS = {"linear": LINEAR, "monotone": MONOTONE, "flow": FLOW}
 
 
 @dataclass
@@ -54,6 +55,10 @@ class Tasks:
     def to(self, device: torch.device) -> Tasks:
         """The same batch on ``device``."""
         return Tasks(*(getattr(self, f.name).to(device) for f in fields(self)))
+
+    def __getitem__(self, index: slice) -> Tasks:
+        """The tasks ``index`` picks."""
+        return Tasks(*(getattr(self, f.name)[index] for f in fields(self)))
 
 
 def _factors(

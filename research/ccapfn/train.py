@@ -17,12 +17,14 @@ import json
 import math
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import torch
 import torch.distributed as dist
+from baselines import correlation, normal_scores, tuned_ridge
 from model import CCAPFN, ey_loss, spectrum_loss, warm_start, warmup_loss
-from prior import FLOW, LINEAR, Tasks, sample
+from prior import KINDS, Tasks, sample
 
 ROWS = (32, 64, 128, 256)
 WIDTHS = (4, 8, 16, 32)
@@ -58,63 +60,74 @@ def batch_size(rows: int, width: int, views: int, queries: int, cells: int) -> i
     return max(2, cells // per_task)
 
 
-def correlation(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    """Correlation of matching rows' entries, (t, m) -> (t,)."""
-    a, b = a - a.mean(1, keepdim=True), b - b.mean(1, keepdim=True)
-    return (a * b).sum(1) / (a.norm(dim=1) * b.norm(dim=1) + 1e-12)
+# The validation grid: every kind, view width and context size it is scored on.
+CHECKS = tuple(
+    (kind, width, rows) for kind in KINDS for width in (8, 16, 32) for rows in (32, 128)
+)
 
 
-def ridge_cca_heldout(tasks: Tasks, shrinkage: float = 0.1) -> torch.Tensor:
-    """Held-out correlation of ridge CCA's first pair, for two-view tasks."""
-    width = tasks.context.shape[2] // 2
-    x, y = tasks.context[..., :width], tasks.context[..., width:]
-    mx, my = x.mean(1, keepdim=True), y.mean(1, keepdim=True)
-    n = x.shape[1] - 1
+def validation_sets() -> tuple[dict[str, Tasks], dict[str, float]]:
+    """Fixed two-view tasks, keyed kind/width/rows, and the bar on each.
 
-    def inv_sqrt(c: torch.Tensor) -> torch.Tensor:
-        diag = torch.diag_embed(torch.diagonal(c, dim1=1, dim2=2))
-        vals, vecs = torch.linalg.eigh((1 - shrinkage) * c + shrinkage * diag)
-        return vecs @ torch.diag_embed(vals.clamp_min(1e-8) ** -0.5) @ vecs.mT
+    32 tasks per key, each with 256 held-out rows, on the CPU. The bar is the
+    better of ridge CCA and copula ridge CCA, each with its shrinkage chosen by
+    cross-validation on the context rows: component 1's mean held-out
+    correlation over the key's tasks.
+    """
+    g = torch.Generator().manual_seed(4242)
+    sets, bars = {}, {}
+    for kind, width, rows in CHECKS:
+        t = sample(
+            32, rows, width, 2, 256, g, exact=True, kind=KINDS[kind], missing=False
+        )
+        x, y = t.context[..., :width], t.context[..., width:]
+        xt, yt = t.queries[..., :width], t.queries[..., width:]
+        (xr, xtr), (yr, ytr) = normal_scores(x, xt), normal_scores(y, yt)
+        raw, copula = tuned_ridge(x, y, xt, yt)[0], tuned_ridge(xr, yr, xtr, ytr)[0]
+        key = f"{kind}/{width}/{rows}"
+        sets[key], bars[key] = t, max(float(raw.mean()), float(copula.mean()))
+    return sets, bars
 
-    wx = inv_sqrt((x - mx).mT @ (x - mx) / n)
-    wy = inv_sqrt((y - my).mT @ (y - my) / n)
-    left, _, right = torch.linalg.svd(wx @ ((x - mx).mT @ (y - my) / n) @ wy)
-    u = (tasks.queries[..., :width] - mx) @ (wx @ left[..., :1])
-    v = (tasks.queries[..., width:] - my) @ (wy @ right.mT[..., :1])
-    return correlation(u[..., 0], v[..., 0])
+
+def by_width(values: dict[str, float]) -> dict[str, float]:
+    """Means over the validation keys of each view width, and over all."""
+    groups = {
+        str(w): [v for k, v in values.items() if k.split("/")[1] == str(w)]
+        for w in (8, 16, 32)
+    }
+    groups["all"] = list(values.values())
+    return {k: round(sum(v) / len(v), 3) for k, v in groups.items()}
 
 
 @torch.no_grad()
 def validate(
     model: torch.nn.Module,
     sets: dict[str, Tasks],
-    amp: bool,
+    bars: dict[str, float],
+    place: Callable[[Tasks], Tasks],
+    chunk: int,
     device_type: str = "cuda",
     dtype: torch.dtype = torch.float16,
-) -> dict[str, float]:
-    """Held-out correlation of component 1 on fixed two-view tasks."""
+    amp: bool = True,
+) -> dict[str, dict[str, float]]:
+    """Component 1's held-out correlation and its gap to the bar, by view width.
+
+    ``place`` moves ``chunk`` tasks at a time to the model's device.
+    """
     model.eval()
-    out = {}
-    for name, tasks in sets.items():
-        with torch.autocast(device_type, dtype=dtype, enabled=amp):
-            scores = model(
-                tasks.context, tasks.observed, tasks.queries, tasks.columns, 2
-            )[0]
-        out[name] = round(
-            float(correlation(scores[:, 0, :, 0], scores[:, 1, :, 0]).mean()), 3
-        )
+    scored = {}
+    for key, tasks in sets.items():
+        found = []
+        for i in range(0, tasks.context.shape[0], chunk):
+            t = place(tasks[i : i + chunk])
+            with torch.autocast(device_type, dtype=dtype, enabled=amp):
+                scores = model(t.context, t.observed, t.queries, t.columns, 2)[0]
+            found.append(correlation(scores[:, 0, :, 0], scores[:, 1, :, 0]).cpu())
+        scored[key] = float(torch.cat(found).mean())
     model.train()
-    return out
-
-
-def validation_sets(device: torch.device) -> dict[str, Tasks]:
-    """Fixed two-view tasks, 8 + 8 features and 64 context rows, by kind."""
-    g = torch.Generator().manual_seed(4242)
     return {
-        name: sample(32, 64, 8, 2, 256, g, exact=True, kind=kind, missing=False).to(
-            device
-        )
-        for name, kind in (("linear", LINEAR), ("flow", FLOW))
+        "pfn": by_width(scored),
+        "gap": by_width({k: v - bars[k] for k, v in scored.items()}),
     }
 
 
@@ -192,9 +205,8 @@ def train(args: argparse.Namespace) -> None:
     g = torch.Generator().manual_seed(args.seed * 100 + rank)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    sets = validation_sets(device)
-    baseline = {k: float(ridge_cca_heldout(v).mean()) for k, v in sets.items()}
-    log, start = [{"ridge CCA (0.1), held-out component 1": baseline}], time.time()
+    sets, bars = validation_sets()
+    log, start = [{"bar": by_width(bars)}], time.time()
     buckets = (
         [r for r in ROWS if r <= args.max_rows],
         [w for w in WIDTHS if w <= args.max_width],
@@ -229,7 +241,9 @@ def train(args: argparse.Namespace) -> None:
                 }
             )
             if step % args.validate_every == 0 or last:
-                log[-1]["held-out component 1"] = validate(model, sets, amp)
+                log[-1]["validation"] = validate(
+                    model, sets, bars, lambda t: t.to(device), 8, amp=amp
+                )
             print(json.dumps(log[-1]), flush=True)
         if rank == 0 and (step % args.save_every == 0 or last):
             state = {"model": model.state_dict(), "args": vars(args), "step": step}

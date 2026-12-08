@@ -29,9 +29,9 @@ from train import (
     arguments,
     batch_size,
     build,
+    by_width,
     optimiser,
     pick,
-    ridge_cca_heldout,
     set_rate,
     validate,
     validation_sets,
@@ -63,10 +63,8 @@ def main() -> None:
     g = torch.Generator().manual_seed(args.seed)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    sets = validation_sets(torch.device("cpu"))
-    baseline = {k: float(ridge_cca_heldout(v).mean()) for k, v in sets.items()}
-    sets = {k: shard(v, mesh, device) for k, v in sets.items()}
-    log, start = [{"ridge CCA (0.1), held-out component 1": baseline}], time.time()
+    sets, bars = validation_sets()
+    log, start = [{"bar": by_width(bars)}], time.time()
     buckets = tuple(
         [int(v) for v in option.split(",")]
         for option in (args.rows, args.widths, args.views)
@@ -102,8 +100,14 @@ def main() -> None:
                 }
             )
             if step % args.validate_every == 0 or last:
-                log[-1]["held-out component 1"] = validate(
-                    model, sets, True, "xla", torch.bfloat16
+                log[-1]["validation"] = validate(
+                    model,
+                    sets,
+                    bars,
+                    lambda t: shard(t, mesh, device),
+                    32,
+                    "xla",
+                    torch.bfloat16,
                 )
             print(json.dumps(log[-1]), flush=True)
         if step % args.save_every == 0 or last:
