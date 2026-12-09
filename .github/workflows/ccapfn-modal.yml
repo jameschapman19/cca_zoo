@@ -1,0 +1,30 @@
+# Launches CCAPFN training runs on Modal when research/ccapfn/modal_runs.json
+# changes on the research branch. Needs the repository secrets MODAL_TOKEN_ID
+# and MODAL_TOKEN_SECRET. See research/ccapfn/modal_app.py.
+name: CCAPFN Modal runs
+
+on:
+  push:
+    branches: [claude/amazing-feynman-8qlol0]
+    paths: [research/ccapfn/modal_runs.json]
+
+permissions:
+  contents: read
+
+concurrency: ccapfn-modal
+
+jobs:
+  launch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install modal==1.7.0
+      - run: modal deploy research/ccapfn/modal_app.py
+      - run: python research/ccapfn/modal_app.py research/ccapfn/modal_runs.json
