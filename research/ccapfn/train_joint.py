@@ -14,7 +14,10 @@ view given the first. The learning rate warms up, then follows a cosine in
 steps or time, whichever is further on.
 
 Runs on one device, or with ``--tpu`` on every TPU chip as one SPMD program in
-bfloat16 autocast.
+bfloat16 autocast. Besides ``joint.pt``, each save writes ``resume.pt`` with the
+optimiser, task stream and schedule; ``--resume`` continues from it, bit for bit
+on one CPU or GPU, and ``--session-minutes`` ends a process early so a later
+one can.
 
 Run: python train_joint.py --warm-from ccapfn.pt --minutes 60 --out run
 """
@@ -197,7 +200,32 @@ def arguments() -> argparse.ArgumentParser:
         "--checks", type=int, default=32, help="validation tasks per key"
     )
     parser.add_argument("--out", default="run")
+    parser.add_argument(
+        "--resume",
+        help="a run's resume.pt: continue it, with every option but where the "
+        "process runs and for how long taken from the run",
+    )
+    parser.add_argument(
+        "--session-minutes",
+        type=float,
+        default=float("inf"),
+        help="stop this process after this long, saving for --resume",
+    )
     return parser
+
+
+OWN = ("device", "tpu", "amp", "resume", "session_minutes")  # per process
+
+
+def to_cpu(value: object) -> object:
+    """``value`` with every tensor in it moved to the CPU."""
+    if isinstance(value, torch.Tensor):
+        return value.cpu()
+    if isinstance(value, dict):
+        return {k: to_cpu(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [to_cpu(v) for v in value]
+    return value
 
 
 @dataclass
@@ -241,57 +269,116 @@ def runtime(args: argparse.Namespace) -> Runtime:
     return Runtime(device, chips, place, torch_xla.sync, True, torch.bfloat16, 32)
 
 
-def main() -> None:
-    """Parse arguments and train."""
-    args = arguments().parse_args()
-    rt = runtime(args)
-    print(json.dumps({"device": str(rt.device), "chips": rt.chips}), flush=True)
+@dataclass
+class Run:
+    """What a run carries from step to step, and across ``--resume``."""
+
+    model: JointPFN
+    opt: torch.optim.AdamW
+    scaler: torch.amp.GradScaler
+    g: torch.Generator
+    step: int  # the last one taken
+    minutes: float  # of training so far
+    log: list[dict]
+
+    def save(self, out: Path, args: argparse.Namespace) -> None:
+        """The model to ``joint.pt``, everything to ``resume.pt``, and the log."""
+        state = {k: v.cpu() for k, v in self.model.state_dict().items()}
+        torch.save(
+            {"model": state, "args": vars(args), "step": self.step}, out / "joint.pt"
+        )
+        cuda = torch.cuda.get_rng_state() if torch.cuda.is_available() else None
+        resume = {
+            "model": state, "args": vars(args), "step": self.step,
+            "minutes": self.minutes, "optimiser": to_cpu(self.opt.state_dict()),
+            "scaler": self.scaler.state_dict(), "generator": self.g.get_state(),
+            "log": self.log, "rng": torch.get_rng_state(),
+            "cuda_rng": cuda,
+        }  # fmt: skip
+        torch.save(resume, out / "resume.pt")
+        (out / "train_log.json").write_text(json.dumps(self.log))
+
+
+def start(args: argparse.Namespace, rt: Runtime, resumed: dict | None) -> Run:
+    """A fresh or warm-started run, or the one ``resumed`` holds."""
     torch.manual_seed(args.seed)
     model = JointPFN(
         args.d, args.layers, args.heads, args.components, args.rank,
         Path(args.warm_from) if args.warm_from else None, args.head, args.em_steps,
     )  # fmt: skip
-    if args.warm_joint:
+    if resumed:
+        model.load_state_dict(resumed["model"])
+    elif args.warm_joint:
         warm_from_joint(model, Path(args.warm_joint))
     model = model.to(rt.device)
     opt = optimiser(model, args)
     scaler = torch.amp.GradScaler("cuda", enabled=rt.amp and rt.device.type == "cuda")
     g = torch.Generator().manual_seed(args.seed)
+    if not resumed:
+        return Run(model, opt, scaler, g, 0, 0.0, [])
+    opt.load_state_dict(resumed["optimiser"])
+    scaler.load_state_dict(resumed["scaler"])
+    g.set_state(resumed["generator"])
+    return Run(
+        model, opt, scaler, g, resumed["step"], resumed["minutes"], resumed["log"]
+    )
+
+
+def main() -> None:
+    """Parse arguments and train."""
+    args = arguments().parse_args()
+    resumed = torch.load(args.resume, map_location="cpu") if args.resume else None
+    if resumed:
+        args = argparse.Namespace(
+            **{**resumed["args"], **{k: getattr(args, k) for k in OWN}}
+        )
+    rt = runtime(args)
+    print(json.dumps({"device": str(rt.device), "chips": rt.chips}), flush=True)
+    run = start(args, rt, resumed)
+    model, opt = run.model, run.opt
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     started = time.time()
     sets = checks(args.checks)
-    log = [
-        {
-            "copula_excess": summarise(
-                {k: c.truth - c.copula for k, c in sets.items()}
-            ),
-            "check_minutes": round((time.time() - started) / 60, 2),
-        }
-    ]
-    print(json.dumps(log[0]), flush=True)
+    if not run.log:
+        run.log.append(
+            {
+                "copula_excess": summarise(
+                    {k: c.truth - c.copula for k, c in sets.items()}
+                ),
+                "check_minutes": round((time.time() - started) / 60, 2),
+            }
+        )
+        print(json.dumps(run.log[0]), flush=True)
     shapes = list(
         itertools.product(
             map(int, args.rows.split(",")), map(int, args.widths.split(","))
         )
     )
     cells = torch.tensor([(r + 1) * VIEWS * w for r, w in shapes], dtype=torch.float)
-    start = time.time()
-    for step in range(1, args.steps + 1):
-        minutes = (time.time() - start) / 60
+    if resumed:  # the body draws column identities from the global generators
+        torch.set_rng_state(resumed["rng"])
+        if rt.device.type == "cuda":
+            torch.cuda.set_rng_state(resumed["cuda_rng"])
+    start_time, before = time.time(), run.minutes
+    for step in range(run.step + 1, args.steps + 1):
+        session = (time.time() - start_time) / 60
+        minutes = before + session
         set_rate(opt, args, step, minutes)
-        rows, width = shapes[int(torch.multinomial(cells, 1, generator=g))]
+        rows, width = shapes[int(torch.multinomial(cells, 1, generator=run.g))]
         b = rt.chips * max(2, args.cells // ((rows + 1) * VIEWS * width))
         kind = KINDS[args.kind] if args.kind else None
-        tasks = rt.place(sample(b, rows, width, VIEWS, args.queries, g, kind=kind))
+        tasks = rt.place(sample(b, rows, width, VIEWS, args.queries, run.g, kind=kind))
         with torch.autocast(rt.device.type, dtype=rt.dtype, enabled=rt.amp):
             joint = model(tasks.context, tasks.observed, tasks.columns, VIEWS)
         loss = -(joint.log_prob(tasks.queries).mean(1) / tasks.columns.sum(1)).mean()
-        _update(loss, model, opt, scaler)
+        _update(loss, model, opt, run.scaler)
         rt.sync()
+        run.step, run.minutes = step, minutes
         last = step == args.steps or minutes > args.minutes
-        if step % args.log_every == 0 or last:
-            log.append(
+        pause = session > args.session_minutes
+        if step % args.log_every == 0 or last or pause:
+            run.log.append(
                 {
                     "step": step,
                     "shape": [rows, width, b],
@@ -300,15 +387,11 @@ def main() -> None:
                 }
             )
             if step % args.validate_every == 0 or last:
-                log[-1]["validation"] = validate(model, sets, rt)
-            print(json.dumps(log[-1]), flush=True)
-        if step % args.save_every == 0 or last:
-            state = {k: v.cpu() for k, v in model.state_dict().items()}
-            torch.save(
-                {"model": state, "args": vars(args), "step": step}, out / "joint.pt"
-            )
-            (out / "train_log.json").write_text(json.dumps(log))
-        if last:
+                run.log[-1]["validation"] = validate(model, sets, rt)
+            print(json.dumps(run.log[-1]), flush=True)
+        if step % args.save_every == 0 or last or pause:
+            run.save(out, args)
+        if last or pause:
             break
 
 
