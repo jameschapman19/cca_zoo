@@ -121,7 +121,7 @@ class CopulaCCA(BaseModel):
             n_components=self.n_components,
             center=self.center,
             shrinkage=self.shrinkage,
-        ).fit(scores)
+        ).fit([*scores])
         self.weights_: list[Any] = cca.weights_
         self._score_means_: list[np.ndarray] = cca.means_
         self._fit_maps_and_importances(views_)

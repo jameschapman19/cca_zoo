@@ -28,7 +28,7 @@ def test_invariant_to_monotone_transforms_of_features() -> None:
 
 
 def test_beats_cca_under_heavy_tailed_monotone_distortion() -> None:
-    """Out-of-sample, the copula recovers a correlation that CCA loses to the margins."""
+    """Out of sample, the copula keeps a correlation that CCA loses to the margins."""
     x1, x2 = _views(600)
     distort = lambda v: np.sinh(2 * v)  # noqa: E731
     train = [distort(x1[:300]), distort(x2[:300])]
