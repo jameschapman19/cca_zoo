@@ -17,6 +17,11 @@ two-view task are products of these (Lancaster).
 Tasks are padded to fixed shapes: rows to a bucket size N, and every view to
 the same width P, with masks marking what exists. Fixed shapes let a TPU
 compile once per bucket, and the masks double as missing-view markers.
+
+Every map is invertible with a cheap Jacobian, so a task's rows have an exact
+density (``Density``): undo the maps to the Gaussian canonical coordinates and
+add the log-Jacobians. The maps' standardising constants come from reference
+rows drawn with their own generator, so they are fixed per task, not per sample.
 """
 
 from __future__ import annotations
@@ -31,6 +36,8 @@ K_MAX = 4  # components the model gives
 REAL = 0.1  # a component at least this strong counts as real
 LINEAR, MONOTONE, FLOW = 0, 1, 2  # the nonlinearity a task gets
 KINDS = {"linear": LINEAR, "monotone": MONOTONE, "flow": FLOW}
+REFERENCE = 512  # rows that fix each task's standardising constants
+GRID = (-6.0, 6.0, 257)  # the monotone warp's knots
 
 
 @dataclass
@@ -46,6 +53,7 @@ class Tasks:
     kind: torch.Tensor  # (b,) LINEAR, MONOTONE or FLOW
     linear_context: torch.Tensor  # the views before any nonlinearity
     linear_queries: torch.Tensor
+    density: Density | None = None  # exact density of rows, when asked for
 
     @property
     def views(self) -> int:
@@ -54,11 +62,147 @@ class Tasks:
 
     def to(self, device: torch.device) -> Tasks:
         """The same batch on ``device``."""
-        return Tasks(*(getattr(self, f.name).to(device) for f in fields(self)))
+        return Tasks(
+            *(_apply(getattr(self, f.name), "to", device) for f in fields(self))
+        )
 
     def __getitem__(self, index: slice) -> Tasks:
         """The tasks ``index`` picks."""
-        return Tasks(*(getattr(self, f.name)[index] for f in fields(self)))
+        return Tasks(
+            *(_apply(getattr(self, f.name), "__getitem__", index) for f in fields(self))
+        )
+
+
+def _apply(value: object, method: str, arg: object) -> object:
+    """``value.method(arg)``, passing None through."""
+    return None if value is None else getattr(value, method)(arg)
+
+
+@dataclass
+class ViewMaps:
+    """One view's maps from canonical to observed coordinates, batch first."""
+
+    mix: torch.Tensor  # (b, P, P), linear = canonical @ mix
+    norm: torch.Tensor  # (b, P), z = linear / norm
+    strength: torch.Tensor  # (b, 1, 1) coupling strength
+    moved: torch.Tensor  # (b, layers, 1, P) columns each coupling layer moves
+    fixed: torch.Tensor  # (b, layers, 1, P) columns it conditions on
+    w1: torch.Tensor  # (b, layers, P, 16)
+    c1: torch.Tensor  # (b, layers, 1, 16)
+    w2: torch.Tensor  # (b, layers, 16, P)
+    spread: torch.Tensor  # (b, 1, P) coupled = coupling(z) / spread
+    knots: torch.Tensor  # (b, P, GRID[2]) the monotone warp on its grid
+    centre: torch.Tensor  # (b, 1, P) warped = (warp(z) - centre) / width
+    width: torch.Tensor  # (b, 1, P)
+    scale: torch.Tensor  # (b, 1, P) observed = warped * scale + shift
+    shift: torch.Tensor  # (b, 1, P)
+
+    def to(self, device: torch.device | torch.dtype) -> ViewMaps:
+        """The same maps on ``device`` or as ``dtype``."""
+        return ViewMaps(*(getattr(self, f.name).to(device) for f in fields(self)))
+
+    def __getitem__(self, index: slice) -> ViewMaps:
+        """The maps of the tasks ``index`` picks."""
+        return ViewMaps(*(getattr(self, f.name)[index] for f in fields(self)))
+
+
+@dataclass
+class Density:
+    """The exact density of a batch of tasks' rows."""
+
+    loadings: torch.Tensor  # (b, M, P, K_MAX) factor loadings on canonical coordinates
+    valid: torch.Tensor  # (b, M, P) columns that exist
+    kind: torch.Tensor  # (b,)
+    maps: list[ViewMaps]
+
+    def to(self, device: torch.device) -> Density:
+        """The same density on ``device``."""
+        return Density(
+            self.loadings.to(device), self.valid.to(device), self.kind.to(device),
+            [v.to(device) for v in self.maps],
+        )  # fmt: skip
+
+    def __getitem__(self, index: slice) -> Density:
+        """The density of the tasks ``index`` picks."""
+        return Density(
+            self.loadings[index], self.valid[index], self.kind[index],
+            [v[index] for v in self.maps],
+        )  # fmt: skip
+
+    def canonical(self, x: torch.Tensor, v: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """View ``v``'s canonical coordinates (b, m, P) from its observed ones.
+
+        Also returns log |d canonical / d observed| (b, m) over existing columns.
+        Padded columns come back as zero.
+        """
+        maps, valid = self.maps[v].to(x.dtype), self.valid[:, v, None]
+        y = (x - maps.shift) / maps.scale
+        logdet = -maps.scale.log().expand_as(y)
+        out = y * maps.width + maps.centre
+        start, stop, count = GRID
+        step = (stop - start) / (count - 1)
+        knots = maps.knots
+        left = torch.searchsorted(knots.contiguous(), out.mT.contiguous()) - 1
+        left = left.clamp(0, count - 2)
+        low, high = knots.gather(2, left), knots.gather(2, left + 1)
+        slope = (high - low) / step
+        unwarped = (start + left * step + (out.mT - low) / slope).mT
+        monotone = (self.kind >= MONOTONE)[:, None, None]
+        z = torch.where(monotone, unwarped, y)
+        logdet = logdet + torch.where(
+            monotone, maps.width.log() - slope.mT.log(), torch.zeros_like(y)
+        )
+        flow = (self.kind == FLOW)[:, None, None]
+        coupled = z * maps.spread
+        for layer in reversed(range(maps.moved.shape[1])):
+            hidden = torch.tanh(
+                (coupled * maps.fixed[:, layer]) @ maps.w1[:, layer] + maps.c1[:, layer]
+            )
+            coupled = coupled - maps.strength * maps.moved[:, layer] * (
+                hidden @ maps.w2[:, layer]
+            )
+        z_lin = torch.where(flow, coupled, z)
+        logdet = logdet + torch.where(flow, maps.spread.log().expand_as(y), 0.0)
+        linear = z_lin * maps.norm[:, None]
+        logdet = logdet + maps.norm[:, None].log()
+        canonical = torch.linalg.solve(maps.mix.mT[:, None], linear[..., None])[..., 0]
+        canonical = canonical * valid
+        _, logabs = torch.linalg.slogdet(maps.mix)
+        logdet = (logdet * valid).sum(-1) - logabs[:, None]
+        return canonical, logdet
+
+    def log_prob(self, x: torch.Tensor) -> torch.Tensor:
+        """Log p of rows x (b, m, M * P), every view present; (b, m)."""
+        x = x.double()
+        b, _, c = x.shape
+        views, width = self.valid.shape[1:]
+        parts = [
+            self.canonical(x[..., v * width : (v + 1) * width], v) for v in range(views)
+        ]
+        canonical = torch.cat([p[0] for p in parts], -1)
+        logdet = sum(p[1] for p in parts)
+        load = self.loadings.double().reshape(b, c, K_MAX)
+        valid = self.valid.reshape(b, c)
+        cov = load @ load.mT
+        cov = cov - torch.diag_embed(torch.diagonal(cov, dim1=1, dim2=2)) + torch.eye(c)
+        gaussian = torch.distributions.MultivariateNormal(
+            torch.zeros(c, dtype=x.dtype), covariance_matrix=cov[:, None]
+        )
+        padded = (~valid).sum(-1, keepdim=True)
+        return (
+            gaussian.log_prob(canonical) + logdet + 0.5 * math.log(2 * math.pi) * padded
+        )
+
+    def log_prob_view(self, x: torch.Tensor, v: int) -> torch.Tensor:
+        """Log p of view ``v`` alone, from rows x (b, m, M * P); (b, m)."""
+        width = self.valid.shape[2]
+        canonical, logdet = self.canonical(
+            x.double()[..., v * width : (v + 1) * width], v
+        )
+        count = self.valid[:, v].sum(-1, keepdim=True)
+        return (
+            logdet - 0.5 * (canonical**2).sum(-1) - 0.5 * math.log(2 * math.pi) * count
+        )
 
 
 def _factors(
@@ -128,8 +272,8 @@ def _structured_mixing(valid: torch.Tensor, g: torch.Generator) -> torch.Tensor:
 
 
 def _monotone_warp(
-    z: torch.Tensor, g: torch.Generator, knots: int = 257, features: int = 8
-) -> torch.Tensor:
+    z: torch.Tensor, g: torch.Generator, reference: int, features: int = 8
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """A random smooth increasing map per column, with no named family.
 
     The map's log-slope is a random smooth function, a sum of random Fourier
@@ -138,10 +282,14 @@ def _monotone_warp(
     stepped. The log-slope is squashed into [-3, 3], so slopes differ by at most
     a factor of e^6 and the map stays invertible in float32. It is integrated on
     a grid over [-6, 6], interpolated, extended linearly beyond the grid, and
-    standardised.
+    standardised with the moments of the last ``reference`` rows.
+
+    Returns the warped rows, the map on its grid (b, P, knots), and the centre
+    and width it was standardised with (b, 1, P).
     """
     b, _, width = z.shape
-    grid = torch.linspace(-6, 6, knots)
+    start, stop, knots = GRID
+    grid = torch.linspace(start, stop, knots)
     step = grid[1] - grid[0]
     shape = (b, width, 1, features)
     scale = torch.empty(shape).uniform_(math.log(0.5), math.log(4), generator=g)
@@ -157,20 +305,24 @@ def _monotone_warp(
     left = position.floor().clamp(0, knots - 2).long()
     low, high = on_grid.gather(2, left), on_grid.gather(2, left + 1)
     out = (low + (position - left) * (high - low)).mT
-    return (out - out.mean(1, keepdim=True)) / out.std(1, keepdim=True)
+    centre = out[:, -reference:].mean(1, keepdim=True)
+    spread = out[:, -reference:].std(1, keepdim=True)
+    return (out - centre) / spread, on_grid, centre, spread
 
 
 def _coupling(
     z: torch.Tensor, valid: torch.Tensor, g: torch.Generator, layers: int = 2
-) -> torch.Tensor:
+) -> tuple[torch.Tensor, ...]:
     """Additive coupling layers, invertible whatever the coupling function.
 
     In each layer a random half of the columns moves by a random function of
     the other half, which mixes columns nonlinearly; rank-based (copula) CCA
-    undoes monotone warps but not this.
+    undoes monotone warps but not this. Each layer's Jacobian is triangular with
+    a unit diagonal. Returns the coupled rows and the layers' parameters.
     """
     b, _, width = z.shape
     strength = torch.rand(b, 1, 1, generator=g) * 2
+    params = []
     for _ in range(layers):
         moved = (torch.rand(b, 1, width, generator=g) < 0.5) & valid[:, None]
         fixed = ~moved & valid[:, None]
@@ -178,7 +330,9 @@ def _coupling(
         c1 = torch.randn(b, 1, 16, generator=g)
         w2 = torch.randn(b, 16, width, generator=g) / 4
         z = z + strength * moved * (torch.tanh((z * fixed) @ w1 + c1) @ w2)
-    return z
+        params.append((moved, fixed, w1, c1, w2))
+    stacked = (torch.stack(t, 1) for t in zip(*params))
+    return z, strength, *stacked
 
 
 def _view(
@@ -186,19 +340,32 @@ def _view(
     valid: torch.Tensor,
     kind: torch.Tensor,
     g: torch.Generator,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """A view from its canonical coordinates: observed, and linear (b, rows, P)."""
+    reference: int,
+) -> tuple[torch.Tensor, torch.Tensor, ViewMaps]:
+    """A view from its canonical coordinates: observed and linear (b, rows, P).
+
+    The last ``reference`` rows of ``canonical`` only fix the standardising
+    constants and are dropped from what is returned; the maps come back too.
+    """
     b, _, width = canonical.shape
     mix = _structured_mixing(valid, g)
     linear = canonical @ mix
-    z = linear / torch.diagonal(mix.mT @ mix, dim1=1, dim2=2).sqrt()[:, None]
-    coupled = _coupling(z, valid, g)
-    coupled = coupled / coupled.std(1, keepdim=True)
-    z = torch.where((kind == FLOW)[:, None, None], coupled, z)
-    z = torch.where((kind >= MONOTONE)[:, None, None], _monotone_warp(z, g), z)
+    norm = torch.diagonal(mix.mT @ mix, dim1=1, dim2=2).sqrt()
+    z = linear / norm[:, None]
+    coupled, strength, moved, fixed, w1, c1, w2 = _coupling(z, valid, g)
+    spread = coupled[:, -reference:].std(1, keepdim=True)
+    z = torch.where((kind == FLOW)[:, None, None], coupled / spread, z)
+    warped, knots, centre, width_ = _monotone_warp(z, g, reference)
+    z = torch.where((kind >= MONOTONE)[:, None, None], warped, z)
     scale = torch.exp(torch.empty(b, 1, width).uniform_(-1, 1, generator=g))
-    observed = z * scale + torch.randn(b, 1, width, generator=g) * 3
-    return observed * valid[:, None], linear * valid[:, None]
+    shift = torch.randn(b, 1, width, generator=g) * 3
+    observed = z * scale + shift
+    maps = ViewMaps(
+        mix, norm, strength, moved, fixed, w1, c1, w2, spread, knots, centre,
+        width_, scale, shift,
+    )  # fmt: skip
+    keep = slice(0, -reference)
+    return observed[:, keep] * valid[:, None], linear[:, keep] * valid[:, None], maps
 
 
 def sample(
@@ -212,6 +379,7 @@ def sample(
     exact: bool = False,
     kind: int | None = None,
     missing: bool = True,
+    density: bool = False,
 ) -> Tasks:
     """``b`` tasks padded to fixed shapes.
 
@@ -221,7 +389,9 @@ def sample(
     The actual context rows and view widths are drawn from the upper half of the
     bucket (2 to 4 for width 4, 16 to 32 rows for 32), or equal it if ``exact``.
     ``kind=None`` draws each task's nonlinearity; ``missing`` lets some tasks
-    lose views in some context rows, at a rate up to 0.3.
+    lose views in some context rows, at a rate up to 0.3. ``density`` attaches
+    the tasks' exact densities. The reference rows come from a generator of
+    their own, so ``g`` advances the same however many there are.
     """
     low_rows = rows if exact else (16 if rows <= 32 else rows // 2 + 1)
     low_width = width if exact else (2 if width <= 4 else width // 2 + 1)
@@ -235,15 +405,23 @@ def sample(
     )
     total = rows + queries
     z = torch.randn(b, total, K_MAX, generator=g)
-    observed, linear, valid = [], [], []
+    reference = torch.Generator().manual_seed(0)
+    z_ref = torch.randn(b, REFERENCE, K_MAX, generator=reference)
+    observed, linear, valid, maps = [], [], [], []
     for v in range(views):
         load = loadings[:, v]
         noise = torch.sqrt(1 - (load**2).sum(-1))[:, None]
         canonical = z @ load.mT + noise * torch.randn(b, total, width, generator=g)
+        canonical_ref = z_ref @ load.mT + noise * torch.randn(
+            b, REFERENCE, width, generator=reference
+        )
         valid.append(torch.arange(width) < widths[:, v, None])
-        x, lin = _view(canonical, valid[-1], kinds, g)
+        x, lin, m = _view(
+            torch.cat([canonical, canonical_ref], 1), valid[-1], kinds, g, REFERENCE
+        )
         observed.append(x)
         linear.append(lin)
+        maps.append(m)
     observed, linear = torch.cat(observed, 2), torch.cat(linear, 2)
     columns = torch.cat(valid, 1)
     some = torch.rand(b, 1, 1, generator=g) < 0.5
@@ -261,6 +439,9 @@ def sample(
         kind=kinds,
         linear_context=linear[:, :rows],
         linear_queries=linear[:, rows:],
+        density=Density(loadings, torch.stack(valid, 1), kinds, maps)
+        if density
+        else None,
     )
 
 
