@@ -9,9 +9,10 @@ read-only over plain HTTPS: ``?path=NAME`` lists a run's files and
 ``?path=NAME/train_log.json`` returns one.
 
 ``modal_runs.json`` holds ``runs``, each a name, a GPU type, a time limit in
-hours and train.py's arguments (``--out`` is added), and ``cancel``, the call
-ids of runs to stop. Launch: ``python modal_app.py modal_runs.json`` with
-MODAL_TOKEN_ID and MODAL_TOKEN_SECRET set.
+hours, the training script (train.py if absent) and its arguments (``--out`` is
+added), and ``cancel``, the call ids of runs to stop. Launch:
+``python modal_app.py modal_runs.json`` with MODAL_TOKEN_ID and
+MODAL_TOKEN_SECRET set.
 """
 
 from __future__ import annotations
@@ -39,13 +40,13 @@ app = modal.App("ccapfn")
 
 
 @app.function(image=trainer, gpu="T4", volumes={RUNS: volume}, timeout=12 * 3600)
-def train(name: str, args: list[str]) -> None:
-    """Run train.py with ``args`` into /runs/NAME, committing the volume as it goes.
+def train(name: str, script: str, args: list[str]) -> None:
+    """Run ``script`` with ``args`` into /runs/NAME, committing the volume as it goes.
 
     The checkpoint and log reach the endpoint at each five-minute commit.
     """
     process = subprocess.Popen(
-        [sys.executable, "train.py", *args, "--out", str(RUNS / name)], cwd=CODE
+        [sys.executable, script, *args, "--out", str(RUNS / name)], cwd=CODE
     )
     while True:
         try:
@@ -83,7 +84,7 @@ def main() -> None:
     function = modal.Function.from_name("ccapfn", "train")
     for run in spec.get("runs", []):
         options = function.with_options(gpu=run["gpu"], timeout=run["hours"] * 3600)
-        call = options.spawn(run["name"], run["args"])
+        call = options.spawn(run["name"], run.get("script", "train.py"), run["args"])
         print(json.dumps({"run": run["name"], "call": call.object_id}), flush=True)
 
 
