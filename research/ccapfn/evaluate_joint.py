@@ -106,11 +106,13 @@ def consistency(joint: Joint, row: torch.Tensor, column: int) -> torch.Tensor:
 
 
 @torch.no_grad()
-def evaluate(models: dict[str, JointPFN], tasks: int, chunk: int) -> dict:
+def evaluate(
+    models: dict[str, JointPFN], tasks: int, chunk: int, kinds: list[str]
+) -> dict:
     """Per-cell means of every metric, and the worst consistency gap per model."""
     g = torch.Generator().manual_seed(2468)
     results, worst = {}, dict.fromkeys(models, 0.0)
-    for kind, width, rows in itertools.product(KINDS, WIDTHS, ROWS):
+    for kind, width, rows in itertools.product(kinds, WIDTHS, ROWS):
         t = sample(
             tasks, rows, width, VIEWS, 256, g, exact=True,
             kind=KINDS[kind], missing=False, density=True,
@@ -164,6 +166,9 @@ def main() -> None:
     )
     parser.add_argument("--tasks", type=int, default=128, help="tasks per cell")
     parser.add_argument("--chunk", type=int, default=16)
+    parser.add_argument(
+        "--kinds", default=",".join(KINDS), help="task kinds to evaluate"
+    )
     parser.add_argument("--out", default="eval_joint")
     args = parser.parse_args()
     models = {
@@ -171,7 +176,7 @@ def main() -> None:
     }
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    result = evaluate(models, args.tasks, args.chunk)
+    result = evaluate(models, args.tasks, args.chunk, args.kinds.split(","))
     (out / "evaluation.json").write_text(json.dumps(result, indent=1))
     print(json.dumps(result["consistency_gap"]))
 
