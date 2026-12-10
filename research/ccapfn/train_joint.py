@@ -1,0 +1,297 @@
+"""Train version 0 of the joint head: one density over a whole row, from the context.
+
+A CCAPFN body encodes the context and its column tokens give the joint (see
+``joint.py``). Each step draws a context size and view width with probability
+in proportion to a task's cells, so every shape gets about the same number of
+tasks, and fills a batch of about ``--cells`` body cells; held-out rows skip
+the body. The loss is the joint negative log-likelihood of ``--queries``
+held-out rows per task, per existing cell.
+
+Validation scores fixed two-view tasks against their exact densities: the
+excess nats per cell over the truth, of the model and of a cross-validated
+Gaussian copula fitted to the same context, for whole rows and for the second
+view given the first. The learning rate warms up, then follows a cosine in
+steps or time, whichever is further on.
+
+Runs on one device, or with ``--tpu`` on every TPU chip as one SPMD program in
+bfloat16 autocast.
+
+Run: python train_joint.py --warm-from ccapfn.pt --minutes 60 --out run
+"""
+
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+import copula
+import torch
+from joint import JointPFN
+from prior import KINDS, Tasks, sample
+from train import _update, optimiser, set_rate
+
+VIEWS = 2
+CHECK_WIDTHS, CHECK_ROWS = (4, 8), (32, 64, 128, 256)
+
+
+@dataclass
+class Check:
+    """Fixed tasks of one kind, width and size, with the truth and copula scored."""
+
+    tasks: Tasks  # without their densities, so they can go to any device
+    hidden: torch.Tensor  # (b, 1, c) the second view's existing columns
+    truth: torch.Tensor  # (b, 2) log p per cell: whole rows, second view given first
+    copula: torch.Tensor  # (b, 2) the same for the copula
+
+
+def per_cell(
+    joint: torch.Tensor,
+    given: torch.Tensor,
+    columns: torch.Tensor,
+    hidden: torch.Tensor,
+) -> torch.Tensor:
+    """(b, 2) mean log p per cell of whole rows and of the hidden view."""
+    cells, hidden_cells = columns.sum(1).double(), hidden[:, 0].sum(1).double()
+    return torch.stack(
+        [joint.double().mean(1) / cells, given.double().mean(1) / hidden_cells], 1
+    )
+
+
+def _copula(
+    t: Tasks, hidden: torch.Tensor, chunk: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """The copula's log p (b, m) of whole held-out rows and of the hidden view."""
+    joint, given = [], []
+    for i in range(0, t.context.shape[0], chunk):
+        part = slice(i, i + chunk)
+        fitted = copula.fit(t.context[part], t.observed[part].any(2), t.columns[part])
+        queries = t.queries[part].double()
+        joint.append(fitted.log_prob(queries))
+        given.append(fitted.conditional(queries, hidden[part]))
+    return torch.cat(joint), torch.cat(given)
+
+
+def checks(count: int = 32, chunk: int = 8) -> dict[str, Check]:
+    """``count`` tasks per kind, width and context size, with 256 held-out rows."""
+    g = torch.Generator().manual_seed(2025)
+    out = {}
+    for kind, width, rows in itertools.product(KINDS, CHECK_WIDTHS, CHECK_ROWS):
+        t = sample(
+            count, rows, width, VIEWS, 256, g, exact=True,
+            kind=KINDS[kind], missing=False, density=True,
+        )  # fmt: skip
+        hidden = t.columns.clone()
+        hidden[:, :width] = False
+        hidden = hidden[:, None]
+        truth = t.density.log_prob(t.queries)
+        given = truth - t.density.log_prob_view(t.queries, 0)
+        out[f"{kind}/{width}/{rows}"] = Check(
+            replace(t, density=None),
+            hidden,
+            per_cell(truth, given, t.columns, hidden),
+            per_cell(*_copula(t, hidden, chunk), t.columns, hidden),
+        )
+    return out
+
+
+def summarise(excess: dict[str, torch.Tensor]) -> dict[str, dict[str, float]]:
+    """Mean excess nats per cell by kind and context size, for rows and views."""
+    out = {}
+    for j, name in enumerate(("joint", "given")):
+        groups: dict[str, list[torch.Tensor]] = {}
+        for key, value in excess.items():
+            kind, _, rows = key.split("/")
+            for group in (f"{kind}/{rows}", kind, "all"):
+                groups.setdefault(group, []).append(value[:, j])
+        out[name] = {k: round(float(torch.cat(v).mean()), 4) for k, v in groups.items()}
+    return out
+
+
+@torch.no_grad()
+def validate(
+    model: JointPFN, sets: dict[str, Check], rt: Runtime
+) -> dict[str, dict[str, dict[str, float]]]:
+    """The model's excess nats per cell over the truth, and its lead on the copula."""
+    model.eval()
+    excess, lead = {}, {}
+    for key, check in sets.items():
+        joint, given = [], []
+        for i in range(0, check.tasks.context.shape[0], rt.chunk):
+            t = rt.place(check.tasks[i : i + rt.chunk])
+            hidden = check.hidden[i : i + rt.chunk].to(rt.device)
+            with torch.autocast(rt.device.type, dtype=rt.dtype, enabled=rt.amp):
+                fitted = model(t.context, t.observed, t.columns, VIEWS)
+            joint.append(fitted.log_prob(t.queries).cpu())
+            given.append(fitted.conditional(t.queries, hidden).cpu())
+        scored = per_cell(
+            torch.cat(joint), torch.cat(given), check.tasks.columns, check.hidden
+        )
+        excess[key] = check.truth - scored
+        lead[key] = scored - check.copula
+    model.train()
+    return {"excess": summarise(excess), "beats_copula": summarise(lead)}
+
+
+def arguments() -> argparse.ArgumentParser:
+    """Command-line options."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--device", default="cuda" if torch.cuda.is_available() else "cpu"
+    )
+    parser.add_argument(
+        "--tpu", action="store_true", help="every TPU chip, as one SPMD program"
+    )
+    parser.add_argument("--rows", default="32,64,128,256", help="context sizes")
+    parser.add_argument("--widths", default="4,8", help="columns per view")
+    parser.add_argument(
+        "--queries", type=int, default=256, help="held-out rows per task"
+    )
+    parser.add_argument(
+        "--cells", type=int, default=50_000, help="body cells per batch, per chip"
+    )
+    parser.add_argument("--steps", type=int, default=1_000_000)
+    parser.add_argument(
+        "--minutes", type=float, default=60, help="training time budget"
+    )
+    parser.add_argument("--d", type=int, default=128)
+    parser.add_argument("--layers", type=int, default=12)
+    parser.add_argument("--heads", type=int, default=4)
+    parser.add_argument("--components", type=int, default=4)
+    parser.add_argument("--rank", type=int, default=16)
+    parser.add_argument("--warm-from", help="CCAPFN checkpoint to initialise the body")
+    parser.add_argument("--lr", type=float, default=1e-4)
+    parser.add_argument(
+        "--head-lr", type=float, default=1e-3, help="peak rate for the head"
+    )
+    parser.add_argument(
+        "--warmup", type=int, default=200, help="steps of learning-rate warm-up"
+    )
+    parser.add_argument(
+        "--amp", action="store_true", help="half precision on CUDA devices"
+    )
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--log-every", type=int, default=50)
+    parser.add_argument("--validate-every", type=int, default=500)
+    parser.add_argument("--save-every", type=int, default=500)
+    parser.add_argument(
+        "--checks", type=int, default=32, help="validation tasks per key"
+    )
+    parser.add_argument("--out", default="run")
+    return parser
+
+
+@dataclass
+class Runtime:
+    """Where the model runs and how batches get there."""
+
+    device: torch.device
+    chips: int  # the batch is split across this many devices
+    place: Callable[[Tasks], Tasks]
+    sync: Callable[[], None]  # marks the end of a step for lazy devices
+    amp: bool
+    dtype: torch.dtype  # for autocast
+    chunk: int  # validation tasks per forward pass
+
+
+def runtime(args: argparse.Namespace) -> Runtime:
+    """Every TPU chip as one SPMD program with ``--tpu``, else ``--device``."""
+    if not args.tpu:
+        device = torch.device(args.device)
+        amp = args.amp and device.type == "cuda"
+        return Runtime(
+            device, 1, lambda t: t.to(device), lambda: None, amp, torch.float16, 8
+        )
+    import numpy as np
+    import torch_xla
+    import torch_xla.distributed.spmd as xs
+    import torch_xla.runtime as xr
+
+    xr.use_spmd()
+    chips = xr.global_runtime_device_count()
+    mesh = xs.Mesh(np.arange(chips), (chips,), ("data",))
+    device = torch_xla.device()
+
+    def place(tasks: Tasks) -> Tasks:
+        out = tasks.to(device)
+        for tensor in vars(out).values():
+            if isinstance(tensor, torch.Tensor):
+                xs.mark_sharding(tensor, mesh, ("data",) + (None,) * (tensor.dim() - 1))
+        return out
+
+    return Runtime(device, chips, place, torch_xla.sync, True, torch.bfloat16, 32)
+
+
+def main() -> None:
+    """Parse arguments and train."""
+    args = arguments().parse_args()
+    rt = runtime(args)
+    print(json.dumps({"device": str(rt.device), "chips": rt.chips}), flush=True)
+    torch.manual_seed(args.seed)
+    model = JointPFN(
+        args.d, args.layers, args.heads, args.components, args.rank,
+        Path(args.warm_from) if args.warm_from else None,
+    ).to(rt.device)  # fmt: skip
+    opt = optimiser(model, args)
+    scaler = torch.amp.GradScaler("cuda", enabled=rt.amp and rt.device.type == "cuda")
+    g = torch.Generator().manual_seed(args.seed)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    started = time.time()
+    sets = checks(args.checks)
+    log = [
+        {
+            "copula_excess": summarise(
+                {k: c.truth - c.copula for k, c in sets.items()}
+            ),
+            "check_minutes": round((time.time() - started) / 60, 2),
+        }
+    ]
+    print(json.dumps(log[0]), flush=True)
+    shapes = list(
+        itertools.product(
+            map(int, args.rows.split(",")), map(int, args.widths.split(","))
+        )
+    )
+    cells = torch.tensor([(r + 1) * VIEWS * w for r, w in shapes], dtype=torch.float)
+    start = time.time()
+    for step in range(1, args.steps + 1):
+        minutes = (time.time() - start) / 60
+        set_rate(opt, args, step, minutes)
+        rows, width = shapes[int(torch.multinomial(cells, 1, generator=g))]
+        b = rt.chips * max(2, args.cells // ((rows + 1) * VIEWS * width))
+        tasks = rt.place(sample(b, rows, width, VIEWS, args.queries, g))
+        with torch.autocast(rt.device.type, dtype=rt.dtype, enabled=rt.amp):
+            joint = model(tasks.context, tasks.observed, tasks.columns, VIEWS)
+        loss = -(joint.log_prob(tasks.queries).mean(1) / tasks.columns.sum(1)).mean()
+        _update(loss, model, opt, scaler)
+        rt.sync()
+        last = step == args.steps or minutes > args.minutes
+        if step % args.log_every == 0 or last:
+            log.append(
+                {
+                    "step": step,
+                    "shape": [rows, width, b],
+                    "nll_per_cell": round(float(loss.detach()), 4),
+                    "minutes": round(minutes, 2),
+                }
+            )
+            if step % args.validate_every == 0 or last:
+                log[-1]["validation"] = validate(model, sets, rt)
+            print(json.dumps(log[-1]), flush=True)
+        if step % args.save_every == 0 or last:
+            state = {k: v.cpu() for k, v in model.state_dict().items()}
+            torch.save(
+                {"model": state, "args": vars(args), "step": step}, out / "joint.pt"
+            )
+            (out / "train_log.json").write_text(json.dumps(log))
+        if last:
+            break
+
+
+if __name__ == "__main__":
+    main()

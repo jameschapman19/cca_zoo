@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, fields
+from pathlib import Path
 
 import torch
+from model import CCAPFN, warm_start
 from torch import nn
 
 BINS = 64
@@ -168,3 +170,43 @@ class JointHead(nn.Module):
                 self.weight(pooled), mu * columns[:, None],
                 loading * columns[:, None, :, None], noise,
             )  # fmt: skip
+
+
+class JointPFN(nn.Module):
+    """A CCAPFN body with the joint head in place of its CCA heads.
+
+    The body encodes the context and its summary row; each column's summary
+    token feeds the head. The score, spectrum and membership heads are dropped
+    after any warm start, so every parameter left is trained.
+    """
+
+    def __init__(
+        self,
+        d: int = 128,
+        layers: int = 12,
+        heads: int = 4,
+        components: int = 4,
+        rank: int = 16,
+        warm_from: Path | None = None,
+    ) -> None:
+        super().__init__()
+        self.body = CCAPFN(d, layers, heads)
+        if warm_from is not None:
+            warm_start(self.body, warm_from)
+        self.body.score = self.body.spectrum = self.body.members = None
+        self.head = JointHead(d, components, rank)
+
+    def forward(
+        self,
+        context: torch.Tensor,
+        observed: torch.Tensor,
+        columns: torch.Tensor,
+        views: int,
+    ) -> Joint:
+        """The joint of each task's rows, from its context alone."""
+        h, mean, std, *_ = self.body.encode(context, observed, columns, views)
+        return self.head(self.body.norm(h[:, -1]), mean, std, columns)
+
+    def fresh_parameters(self) -> list[nn.Parameter]:
+        """The head's parameters, which a warm start leaves untrained."""
+        return list(self.head.parameters())

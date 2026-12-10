@@ -190,14 +190,18 @@ class CCAPFN(nn.Module):
         scores = self.transform(fitted, queries)
         return scores, fitted.quantiles, fitted.logits, fitted.members
 
-    def fit(
+    def encode(
         self,
         context: torch.Tensor,
         observed: torch.Tensor,
         columns: torch.Tensor,
         views: int,
-    ) -> Fitted:
-        """Run the context rows and the summary row through every layer."""
+    ) -> tuple[torch.Tensor, ...]:
+        """Run the context rows and the summary row through every layer.
+
+        Returns the final stream h (b, n + 1, c, d), the context moments (b, c),
+        the identity embeddings, the rows that exist and each layer's keys.
+        """
         b, n, c = context.shape
         device = context.device
         mean, std = moments(context, observed)
@@ -213,6 +217,18 @@ class CCAPFN(nn.Module):
         for layer in self.layers:
             h, kv = layer.context(h, n, columns, rows)
             keys.append(kv)
+        return h, mean, std, ids, rows, keys
+
+    def fit(
+        self,
+        context: torch.Tensor,
+        observed: torch.Tensor,
+        columns: torch.Tensor,
+        views: int,
+    ) -> Fitted:
+        """Encode the context, then read the spectrum and memberships."""
+        h, mean, std, ids, rows, keys = self.encode(context, observed, columns, views)
+        b = context.shape[0]
         mine = _own(columns, views).to(h.dtype)
         per_view = torch.einsum("bcd,bvc->bvd", self.norm(h[:, -1]), mine)
         per_view = per_view / mine.sum(-1)[..., None]
