@@ -257,8 +257,9 @@ def _responsibility(
 class AnchoredHead(nn.Module):
     """Components from a soft split of the context rows, then regularised EM.
 
-    Column tokens give each column's warp. Learned queries attend over the
-    context rows' representations, so each row is split across the K components
+    Column tokens give each column's warp. Fixed orthogonal slots, shifted by
+    a summary of the table and mapped to queries, attend over the context
+    rows' representations, so each row is split across the K components
     once, for every column. Each component is then the normal-inverse-Wishart
     posterior mean given its rows' warped values: a weighted mean and
     covariance, shrunk towards zero and towards the context's overall
@@ -273,7 +274,10 @@ class AnchoredHead(nn.Module):
             nn.LayerNorm(d), nn.Linear(d, 2 * d), nn.GELU(), nn.Linear(2 * d, BINS + 4)
         )
         _identity_warp(self.column[-1])
-        self.slots = nn.Parameter(torch.randn(components, d))
+        # Fixed orthogonal slots, at the scale of a token: they only need to differ,
+        # and the learned query map can send them to any K questions.
+        basis, _ = torch.linalg.qr(torch.randn(d, components))
+        self.register_buffer("slots", basis.T * math.sqrt(d))
         self.query = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d))
         self.key = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d))
         self.sharpness = nn.Parameter(torch.tensor(math.log(5.0)))
