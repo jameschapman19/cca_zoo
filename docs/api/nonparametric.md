@@ -4,6 +4,10 @@ Kernel- and graph-based nonparametric CCA methods.
 
 ---
 
+::: cca_zoo.nonparametric.CopulaCCA
+
+---
+
 ::: cca_zoo.nonparametric.KCCA
 
 ---

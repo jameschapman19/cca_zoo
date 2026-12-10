@@ -9,6 +9,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `CopulaCCA` in `cca_zoo.nonparametric`: CCA under a Gaussian copula. Each feature is replaced by
+  its rank-based normal score and the scores are fitted by `MCCA`, so the canonical correlations
+  are invariant to monotone transformations of any feature and robust to heavy-tailed margins.
+  New data is scored by interpolating the training distribution function. Takes `shrinkage`,
+  and any number of views.
+
 - `LeJEPA(unbiased=True)` uses an unbiased estimate of SIGReg's squared characteristic-function
   error, dropping the `i = j` terms of the empirical characteristic function's squared
   modulus. The default plug-in statistic, which the reference implementation uses, has
