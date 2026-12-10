@@ -2,9 +2,10 @@
 
 One panel per kind: excess nats per cell over the exact density for whole
 held-out rows against context size, for anchored K = 4, control K = 1 and the
-copula, averaged over view widths.
+copula, averaged over view widths. Given oracle_floor.py's output, also the
+oracle that is handed every nonlinear map and learns only the correlations.
 
-Run: python plot_allkinds.py eval/evaluation.json out.png
+Run: python plot_allkinds.py eval/evaluation.json out.png [oracle_floor.json]
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ MODELS = {
 def main() -> None:
     """Draw one panel per kind."""
     cells = json.loads(Path(sys.argv[1]).read_text())["cells"]
+    floor = json.loads(Path(sys.argv[3]).read_text()) if len(sys.argv) > 3 else None
     fig, axes = plt.subplots(1, 3, figsize=(13.33, 5.6))
     for ax, kind in zip(axes, KINDS):
         items = []
@@ -35,6 +37,17 @@ def main() -> None:
             ys = [mean(cells, name, "joint_excess", r, (kind,)) for r in ROWS]
             ax.plot(ROWS, ys, color=colour, lw=2, marker="o", ms=4)
             items.append((ys[-1], label, colour))
+        if floor:
+            oracle = [
+                sum(floor[f"{kind}/{w}/{r}"]["shrunk"] for w in (4, 8)) / 2
+                for r in ROWS
+            ]
+            anchored = [
+                mean(cells, "anchored", "joint_excess", r, (kind,)) for r in ROWS
+            ]
+            ax.plot(ROWS, oracle, color=SERIES[2], lw=2, marker="o", ms=4)
+            ax.fill_between(ROWS, oracle, anchored, color=SERIES[0], alpha=0.1, lw=0)
+            items.append((oracle[-1], "oracle maps", SERIES[2]))
         style(ax, f"{kind.capitalize()} tasks")
         ax.set_ylim(bottom=0)
         ax.set_xlim(right=ROWS[-1] * 3.0)

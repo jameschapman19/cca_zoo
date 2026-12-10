@@ -64,3 +64,23 @@ python train_joint.py --head columns --components 1 $COMMON --out arm_k1
 python evaluate_joint.py --model anchored=arm_anchored/joint.pt --model ctrlK1=arm_k1/joint.pt --tasks 64 --out eval
 python plot_allkinds.py eval/evaluation.json allkinds.png
 ```
+
+## How close to the oracle
+
+`oracle_floor.py` draws the same evaluation tasks and hands an oracle every
+true nonlinear map (warps and couplings), so it only has to learn the
+correlations: a normal-inverse-Wishart predictive in canonical coordinates,
+centred on the true means and unit variances, with its strength tuned per cell
+in hindsight. It is a generous reference, not a bound: it also knows the
+canonical basis. `how_close.png` adds it to the all-kinds plot; the shaded band
+is the anchored head's remaining excess over it.
+
+At 128–256 rows on linear tasks the anchored head is at the oracle (within
+0.003 nats per cell). On monotone tasks at 256 rows the oracle reaches
+0.011–0.018 and the head 0.051–0.060: since K > 1 buys nothing there, the
+remaining 0.04 is the cost of learning the warps. On flow tasks at 256 rows the
+gap is 0.08–0.09, of which the mixture ceiling attributes at least 0.010 to
+K = 4 itself (the K = 16 ceiling gain over K = 4 with unlimited rows).
+
+Reproduce: `python oracle_floor.py oracle_floor.json` (seconds on one thread),
+then `python plot_allkinds.py evaluation.json how_close.png oracle_floor.json`.
