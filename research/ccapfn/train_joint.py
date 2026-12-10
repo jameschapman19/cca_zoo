@@ -31,7 +31,7 @@ from pathlib import Path
 
 import copula
 import torch
-from joint import JointPFN
+from joint import JointPFN, warm_from_joint
 from prior import KINDS, Tasks, sample
 from train import _update, optimiser, set_rate
 
@@ -163,7 +163,22 @@ def arguments() -> argparse.ArgumentParser:
     parser.add_argument("--heads", type=int, default=4)
     parser.add_argument("--components", type=int, default=4)
     parser.add_argument("--rank", type=int, default=16)
+    parser.add_argument(
+        "--head",
+        choices=("columns", "anchored"),
+        default="columns",
+        help="column tokens write the mixture, or it is anchored to context rows",
+    )
+    parser.add_argument(
+        "--em-steps", type=int, default=2, help="EM refinements in the anchored head"
+    )
     parser.add_argument("--warm-from", help="CCAPFN checkpoint to initialise the body")
+    parser.add_argument(
+        "--warm-joint", help="joint checkpoint whose body and warp initialise the model"
+    )
+    parser.add_argument(
+        "--kind", choices=tuple(KINDS), help="train on this kind of task only"
+    )
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument(
         "--head-lr", type=float, default=1e-3, help="peak rate for the head"
@@ -234,8 +249,11 @@ def main() -> None:
     torch.manual_seed(args.seed)
     model = JointPFN(
         args.d, args.layers, args.heads, args.components, args.rank,
-        Path(args.warm_from) if args.warm_from else None,
-    ).to(rt.device)  # fmt: skip
+        Path(args.warm_from) if args.warm_from else None, args.head, args.em_steps,
+    )  # fmt: skip
+    if args.warm_joint:
+        warm_from_joint(model, Path(args.warm_joint))
+    model = model.to(rt.device)
     opt = optimiser(model, args)
     scaler = torch.amp.GradScaler("cuda", enabled=rt.amp and rt.device.type == "cuda")
     g = torch.Generator().manual_seed(args.seed)
@@ -264,7 +282,8 @@ def main() -> None:
         set_rate(opt, args, step, minutes)
         rows, width = shapes[int(torch.multinomial(cells, 1, generator=g))]
         b = rt.chips * max(2, args.cells // ((rows + 1) * VIEWS * width))
-        tasks = rt.place(sample(b, rows, width, VIEWS, args.queries, g))
+        kind = KINDS[args.kind] if args.kind else None
+        tasks = rt.place(sample(b, rows, width, VIEWS, args.queries, g, kind=kind))
         with torch.autocast(rt.device.type, dtype=rt.dtype, enabled=rt.amp):
             joint = model(tasks.context, tasks.observed, tasks.columns, VIEWS)
         loss = -(joint.log_prob(tasks.queries).mean(1) / tasks.columns.sum(1)).mean()

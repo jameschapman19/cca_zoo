@@ -36,7 +36,10 @@ def load(path: Path) -> JointPFN:
     """A trained JointPFN from its checkpoint, in evaluation mode."""
     state = torch.load(path, map_location="cpu")
     a = state["args"]
-    model = JointPFN(a["d"], a["layers"], a["heads"], a["components"], a["rank"])
+    model = JointPFN(
+        a["d"], a["layers"], a["heads"], a["components"], a["rank"],
+        head=a.get("head", "columns"), steps=a.get("em_steps", 2),
+    )  # fmt: skip
     model.load_state_dict(state["model"])
     return model.eval()
 

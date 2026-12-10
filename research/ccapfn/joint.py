@@ -1,10 +1,15 @@
 """A consistent joint head: one density over a whole row, from the context alone.
 
 Each column gets a monotone warp to normal scores, z = warp(x), and the warped
-row gets a mixture of K Gaussians whose covariances are low rank plus diagonal.
-Every parameter comes from the context's column tokens and never from a query
-row's values, so every query, under any mask, is an exact conditional of one
-joint: log p(x_M | x_O) = log p(x_O, x_M) - log p(x_O), each in closed form.
+row gets a mixture of K Gaussians. Every parameter comes from the context and
+never from a query row's values, so every query, under any mask, is an exact
+conditional of one joint: log p(x_M | x_O) = log p(x_O, x_M) - log p(x_O), each
+in closed form.
+
+Two heads give the mixture. JointHead has each column token write its column's
+entry of every component (low rank plus diagonal covariances). AnchoredHead
+splits the context rows softly across the components and takes each component
+as the regularised weighted moments of its rows, refined by exact EM steps.
 
 The warp works on context-standardised values s = (x - mean) / std. Inside
 [-EDGE, EDGE] it is z = Phi^-1(F(s)) with F piecewise linear over BINS equal
@@ -36,6 +41,40 @@ def ndtri(p: torch.Tensor) -> torch.Tensor:
     return math.sqrt(2) * torch.erfinv(2 * p - 1)
 
 
+def warp(
+    x: torch.Tensor,
+    mean: torch.Tensor,
+    std: torch.Tensor,
+    mass: torch.Tensor,
+    slope: torch.Tensor,
+    columns: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Warped rows z (b, m, c) and log dz/dx (b, m, c), both zero when padded.
+
+    ``mean`` and ``std`` (b, c) standardise; ``mass`` (b, c, BINS + 2) and
+    ``slope`` (b, c, 2) are the warp's bin masses and tail slopes.
+    """
+    s = (x - mean[:, None]) / std[:, None]
+    position = ((s + EDGE) / WIDTH).mT  # (b, c, m)
+    index = position.floor().clamp(0, BINS - 1)
+    within = (position - index).clamp(0, 1)
+    index = index.long()
+    left = torch.cumsum(mass, -1)[..., :BINS]  # F at each bin's left edge
+    bin_mass = mass[..., 1:-1].gather(2, index)
+    inside = ndtri(left.gather(2, index) + within * bin_mass).mT
+    log_inside = (bin_mass / WIDTH).log().mT + 0.5 * inside**2 + 0.5 * LOG2PI
+    z_left = ndtri(mass[..., 0])[:, None]
+    z_right = ndtri(1 - mass[..., -1])[:, None]
+    low, high = slope[..., 0][:, None], slope[..., 1][:, None]
+    below, above = s < -EDGE, s > EDGE
+    z = torch.where(below, z_left + (s + EDGE) * low, inside)
+    z = torch.where(above, z_right + (s - EDGE) * high, z)
+    log = torch.where(below, low.log(), torch.where(above, high.log(), log_inside))
+    log = log - std[:, None].log()
+    exists = columns[:, None]
+    return z * exists, log * exists
+
+
 @dataclass
 class Joint:
     """A batch of joints over rows of c columns, padded columns marked."""
@@ -56,25 +95,7 @@ class Joint:
 
     def warp(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Warped rows z (b, m, c) and log dz/dx (b, m, c), both zero when padded."""
-        s = (x - self.mean[:, None]) / self.std[:, None]
-        position = ((s + EDGE) / WIDTH).mT  # (b, c, m)
-        index = position.floor().clamp(0, BINS - 1)
-        within = (position - index).clamp(0, 1)
-        index = index.long()
-        left = torch.cumsum(self.mass, -1)[..., :BINS]  # F at each bin's left edge
-        bin_mass = self.mass[..., 1:-1].gather(2, index)
-        inside = ndtri(left.gather(2, index) + within * bin_mass).mT
-        log_inside = (bin_mass / WIDTH).log().mT + 0.5 * inside**2 + 0.5 * LOG2PI
-        z_left = ndtri(self.mass[..., 0])[:, None]
-        z_right = ndtri(1 - self.mass[..., -1])[:, None]
-        low, high = self.slope[..., 0][:, None], self.slope[..., 1][:, None]
-        below, above = s < -EDGE, s > EDGE
-        z = torch.where(below, z_left + (s + EDGE) * low, inside)
-        z = torch.where(above, z_right + (s - EDGE) * high, z)
-        log = torch.where(below, low.log(), torch.where(above, high.log(), log_inside))
-        log = log - self.std[:, None].log()
-        exists = self.columns[:, None]
-        return z * exists, log * exists
+        return warp(x, self.mean, self.std, self.mass, self.slope, self.columns)
 
     def log_prob(
         self, x: torch.Tensor, shown: torch.Tensor | None = None
@@ -108,6 +129,30 @@ class Joint:
         return self.log_prob(x) - self.log_prob(x, rest)
 
 
+def _identity_warp(last: nn.Linear) -> None:
+    """Start a column MLP's last layer at the identity warp.
+
+    Its first BINS + 4 outputs become standard normal bin masses and unit tail
+    slopes; its weights start small.
+    """
+    nn.init.normal_(last.weight, std=0.01)
+    edges = torch.linspace(-EDGE, EDGE, BINS + 1)
+    normal = torch.distributions.Normal(0.0, 1.0)
+    bins = normal.cdf(edges[1:]) - normal.cdf(edges[:-1])
+    tails = normal.cdf(torch.tensor([-EDGE, -EDGE]))
+    with torch.no_grad():
+        last.bias.zero_()
+        last.bias[: BINS + 2] = torch.cat([tails[:1], bins, tails[1:]]).log()
+        last.bias[BINS + 2 : BINS + 4] = math.log(math.expm1(1.0))
+
+
+def _warp_parameters(out: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Bin masses (with their floor) and tail slopes from a column MLP's output."""
+    mass = torch.softmax(out[..., : BINS + 2], -1)
+    mass = FLOOR + (1 - (BINS + 2) * FLOOR) * mass
+    return mass, nn.functional.softplus(out[..., BINS + 2 : BINS + 4]) + 0.05
+
+
 class JointHead(nn.Module):
     """Column tokens to a Joint: each token writes its column's parameters.
 
@@ -125,18 +170,10 @@ class JointHead(nn.Module):
         )
         self.weight = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, components))
         last = self.column[-1]
-        nn.init.normal_(last.weight, std=0.01)
-        # Start at an identity warp (standard normal masses), unit tail slopes,
-        # spread-out means and small random loadings, so components differ.
-        edges = torch.linspace(-EDGE, EDGE, BINS + 1)
-        normal = torch.distributions.Normal(0.0, 1.0)
-        bins = normal.cdf(edges[1:]) - normal.cdf(edges[:-1])
-        tails = normal.cdf(torch.tensor([-EDGE, -EDGE]))
+        _identity_warp(last)
+        # Spread-out means and small random loadings, so components differ.
         k = components
         with torch.no_grad():
-            last.bias.zero_()
-            last.bias[: BINS + 2] = torch.cat([tails[:1], bins, tails[1:]]).log()
-            last.bias[BINS + 2 : BINS + 4] = math.log(math.expm1(1.0))
             start = BINS + 4
             last.bias[start : start + k] = torch.randn(k) * 0.5
             last.bias[start + k : start + k + k * rank] = torch.randn(k * rank) * 0.1
@@ -145,20 +182,25 @@ class JointHead(nn.Module):
     def forward(
         self,
         tokens: torch.Tensor,
+        rows: torch.Tensor,
+        context: torch.Tensor,
+        observed: torch.Tensor,
         mean: torch.Tensor,
         std: torch.Tensor,
         columns: torch.Tensor,
     ) -> Joint:
-        """A Joint from column tokens (b, c, d) and the context's moments (b, c)."""
+        """A Joint from column tokens (b, c, d) and the context's moments (b, c).
+
+        The context rows' representations and values are not used here; the
+        signature matches AnchoredHead's.
+        """
         with torch.autocast(tokens.device.type, enabled=False):
             dtype = self.weight[-1].weight.dtype
             tokens = tokens.to(dtype)
             b, c, _ = tokens.shape
             k, r = self.components, self.rank
             out = self.column(tokens)
-            mass = torch.softmax(out[..., : BINS + 2], -1)
-            mass = FLOOR + (1 - (BINS + 2) * FLOOR) * mass
-            slope = nn.functional.softplus(out[..., BINS + 2 : BINS + 4]) + 0.05
+            mass, slope = _warp_parameters(out)
             rest = out[..., BINS + 4 :]
             mu = rest[..., :k].mT
             loading = rest[..., k : k + k * r].view(b, c, k, r).transpose(1, 2)
@@ -169,6 +211,137 @@ class JointHead(nn.Module):
                 mean.to(dtype), std.to(dtype), columns, mass, slope,
                 self.weight(pooled), mu * columns[:, None],
                 loading * columns[:, None, :, None], noise,
+            )  # fmt: skip
+
+
+JITTER = 1e-6  # the anchored head's diagonal on top of its covariances
+
+
+def _posterior(
+    weight: torch.Tensor,
+    z: torch.Tensor,
+    kappa: torch.Tensor,
+    tau: torch.Tensor,
+    prior: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Normal-inverse-Wishart posterior means of K centres and covariances.
+
+    Rows z (b, n, c) count towards each component with ``weight`` (b, n, K).
+    The prior centre is zero with strength ``kappa`` (b, 1); the prior
+    covariance is ``prior`` (b, K or 1, c, c) with strength ``tau`` (b, 1).
+    Returns counts (b, K), centres (b, K, c) and covariances (b, K, c, c).
+    """
+    count = weight.sum(1)
+    centre = torch.einsum("bnk,bnc->bkc", weight, z) / (count + kappa)[..., None]
+    gap = z[:, :, None] - centre[:, None]  # (b, n, K, c)
+    scatter = torch.einsum("bnk,bnkc,bnkd->bkcd", weight, gap, gap)
+    scatter = (
+        scatter + kappa[..., None, None] * centre[..., None] * centre[..., None, :]
+    )
+    cov = (scatter + tau[..., None, None] * prior) / (count + tau)[..., None, None]
+    return count, centre, cov
+
+
+def _responsibility(
+    z: torch.Tensor, logit: torch.Tensor, centre: torch.Tensor, cov: torch.Tensor
+) -> torch.Tensor:
+    """Each row's posterior split (b, n, K) across the components."""
+    chol = torch.linalg.cholesky(cov)
+    gap = (z[:, None] - centre[:, :, None]).mT  # (b, K, c, n)
+    white = torch.linalg.solve_triangular(chol, gap, upper=False)
+    logdet = 2 * torch.diagonal(chol, dim1=-2, dim2=-1).log().sum(-1)
+    log = logit[..., None] - 0.5 * ((white**2).sum(-2) + logdet[..., None])
+    return torch.softmax(log, 1).mT
+
+
+class AnchoredHead(nn.Module):
+    """Components from a soft split of the context rows, then regularised EM.
+
+    Column tokens give each column's warp. Learned queries attend over the
+    context rows' representations, so each row is split across the K components
+    once, for every column. Each component is then the normal-inverse-Wishart
+    posterior mean given its rows' warped values: a weighted mean and
+    covariance, shrunk towards zero and towards the context's overall
+    covariance by strengths read from the tokens. ``steps`` exact EM iterations
+    refine the split. Rows with a missing cell stay out of the moments.
+    """
+
+    def __init__(self, d: int, components: int = 4, steps: int = 2) -> None:
+        super().__init__()
+        self.components, self.steps = components, steps
+        self.column = nn.Sequential(
+            nn.LayerNorm(d), nn.Linear(d, 2 * d), nn.GELU(), nn.Linear(2 * d, BINS + 4)
+        )
+        _identity_warp(self.column[-1])
+        self.slots = nn.Parameter(torch.randn(components, d))
+        self.query = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d))
+        self.key = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d))
+        self.sharpness = nn.Parameter(torch.tensor(math.log(5.0)))
+        # Strengths: kappa (centres), tau (component covariances), tau0 (the
+        # overall covariance) and alpha (weights), starting at 1, 4, 1 and 1.
+        self.prior = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 4))
+        with torch.no_grad():
+            self.prior[-1].weight.mul_(0.01)
+            start = torch.tensor([1.0, 4.0, 1.0, 1.0])
+            self.prior[-1].bias.copy_(start.expm1().log())
+
+    def forward(
+        self,
+        tokens: torch.Tensor,
+        rows: torch.Tensor,
+        context: torch.Tensor,
+        observed: torch.Tensor,
+        mean: torch.Tensor,
+        std: torch.Tensor,
+        columns: torch.Tensor,
+    ) -> Joint:
+        """A Joint from the context's column tokens and rows.
+
+        ``tokens`` (b, c, d) are the summary row's, ``rows`` (b, n, c, d) the
+        context rows' representations; ``context`` (b, n, c) holds the values,
+        ``observed`` marks them, and ``mean``, ``std`` (b, c) are their moments.
+        """
+        with torch.autocast(tokens.device.type, enabled=False):
+            dtype = self.prior[-1].weight.dtype
+            tokens, rows = tokens.to(dtype), rows.to(dtype)
+            b, _, c = context.shape
+            mass, slope = _warp_parameters(self.column(tokens))
+            mean, std = mean.to(dtype), std.to(dtype)
+            z, _ = warp(context.to(dtype), mean, std, mass, slope, columns)
+            on = columns.to(dtype)
+            pooled = (tokens * on[..., None]).sum(1) / on.sum(1, keepdim=True)
+            kappa, tau, tau0, alpha = (
+                nn.functional.softplus(self.prior(pooled)) + 0.01
+            ).split(1, -1)
+            held = (observed & columns[:, None]).to(dtype)
+            complete = ((observed | ~columns[:, None]).all(-1) & observed.any(-1)).to(
+                dtype
+            )[..., None]
+            row = (rows * held[..., None]).sum(2) / held.sum(2).clamp_min(1)[..., None]
+            queries = self.query(self.slots + pooled[:, None])  # (b, K, d)
+            logits = torch.einsum("bkd,bnd->bnk", queries, self.key(row))
+            weight = complete * torch.softmax(
+                logits * self.sharpness.exp() / math.sqrt(rows.shape[-1]), -1
+            )
+            square = on[:, None, :, None] * on[:, None, None, :]
+            outside = torch.diag_embed(1 - on)[:, None]
+            eye = torch.eye(c, dtype=dtype, device=z.device)
+            _, _, overall = _posterior(complete, z, kappa, tau0, eye.expand(b, 1, c, c))
+            overall = overall * square + outside
+            k = self.components
+            for step in range(self.steps + 1):
+                count, centre, cov = _posterior(weight, z, kappa, tau, overall)
+                cov = cov * square + outside + NOISE * eye
+                logit = (
+                    (count + alpha) / (count.sum(-1, keepdim=True) + k * alpha)
+                ).log()
+                if step < self.steps:
+                    weight = complete * _responsibility(z, logit, centre, cov)
+            loading = torch.linalg.cholesky(cov) * on[:, None, :, None]
+            noise = torch.full_like(centre, JITTER)
+            return Joint(
+                mean, std, columns, mass, slope, logit, centre * on[:, None],
+                loading, noise,
             )  # fmt: skip
 
 
@@ -188,13 +361,19 @@ class JointPFN(nn.Module):
         components: int = 4,
         rank: int = 16,
         warm_from: Path | None = None,
+        head: str = "columns",
+        steps: int = 2,
     ) -> None:
         super().__init__()
         self.body = CCAPFN(d, layers, heads)
         if warm_from is not None:
             warm_start(self.body, warm_from)
         self.body.score = self.body.spectrum = self.body.members = None
-        self.head = JointHead(d, components, rank)
+        self.head = (
+            JointHead(d, components, rank)
+            if head == "columns"
+            else AnchoredHead(d, components, steps)
+        )
 
     def forward(
         self,
@@ -205,8 +384,29 @@ class JointPFN(nn.Module):
     ) -> Joint:
         """The joint of each task's rows, from its context alone."""
         h, mean, std, *_ = self.body.encode(context, observed, columns, views)
-        return self.head(self.body.norm(h[:, -1]), mean, std, columns)
+        h = self.body.norm(h)
+        return self.head(h[:, -1], h[:, :-1], context, observed, mean, std, columns)
 
     def fresh_parameters(self) -> list[nn.Parameter]:
         """The head's parameters, which a warm start leaves untrained."""
         return list(self.head.parameters())
+
+
+def warm_from_joint(model: JointPFN, checkpoint: Path) -> None:
+    """Load a joint checkpoint's body and warp into ``model``.
+
+    Both heads' column MLPs give the warp in their first BINS + 4 outputs, so
+    a column head's warp carries over to an anchored head; the rest of the
+    head keeps its initialisation.
+    """
+    state = torch.load(checkpoint, map_location="cpu")["model"]
+    model.body.load_state_dict(
+        {k.removeprefix("body."): v for k, v in state.items() if k.startswith("body.")}
+    )
+    column = model.head.column
+    with torch.no_grad():
+        for i in (0, 1):
+            column[i].weight.copy_(state[f"head.column.{i}.weight"])
+            column[i].bias.copy_(state[f"head.column.{i}.bias"])
+        column[3].weight.copy_(state["head.column.3.weight"][: BINS + 4])
+        column[3].bias.copy_(state["head.column.3.bias"][: BINS + 4])
