@@ -25,8 +25,8 @@ urllib.request.urlretrieve(f"{BASE}/results/anchored_cpu_allkinds/joint.pt", "jo
 # where libtpu stalls for hours on instance metadata instead of failing.
 if importlib.util.find_spec("torch_xla") is None:
     raise RuntimeError("no PyTorch/XLA, so this session is not on the TPU VM image")
-# The week's TPU quota has about 3.9 hours left; leave room for setup and compiling.
-MINUTES = "190"
+# A TPU session runs for at most 9 hours; leave room for setup and compiling.
+MINUTES = "480"
 subprocess.run(
     [
         sys.executable,
@@ -38,12 +38,13 @@ subprocess.run(
         "anchored",
         "--components",
         "4",
+        # A quarter of the budget that fills a chip, for more updates per minute.
         "--cells",
-        "100000",
+        "25000",
         "--minutes",
         MINUTES,
         "--validate-every",
-        "250",
+        "1000",
         "--out",
         "run_anchored",
     ],
