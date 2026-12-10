@@ -1,7 +1,8 @@
 """Evaluate joint-head checkpoints against exact densities and the Gaussian copula.
 
 For each kind, view width (4, 8) and context size (32 to 256), fresh two-view
-tasks are scored on 256 held-out rows by three queries:
+tasks are scored on their first ``--held-out`` held-out rows (256 by default)
+by three queries:
 
 * whole rows, log p(x), against the exact density: excess nats per cell;
 * the second view given the first, against the exact conditional;
@@ -10,8 +11,10 @@ tasks are scored on 256 held-out rows by three queries:
 
 Every model is also compared with a cross-validated Gaussian copula fitted to
 the same context (positive lead = the model is better), and its consistency is
-checked: integrating a column out numerically must match the closed-form
-marginal.
+checked. For a joint head, integrating a column out numerically must match the
+closed-form marginal. The masked-head baseline (``masked.py``) answers by
+chaining one pass per hidden cell, so it is also scored twice on whole rows, in
+two cell orders: the mean gap per cell between the two is its inconsistency.
 
 Run: python evaluate_joint.py --model K1=run_k1/joint.pt --model K4=run_k4/joint.pt
 """
@@ -27,15 +30,20 @@ from pathlib import Path
 import copula
 import torch
 from joint import EDGE, Joint, JointPFN
+from masked import Chained, MaskedPFN
 from prior import KINDS, Tasks, sample
 
 VIEWS, WIDTHS, ROWS = 2, (4, 8), (32, 64, 128, 256)
 
 
-def load(path: Path) -> JointPFN:
-    """A trained JointPFN from its checkpoint, in evaluation mode."""
+def load(path: Path) -> JointPFN | MaskedPFN:
+    """A trained model from its checkpoint, in evaluation mode."""
     state = torch.load(path, map_location="cpu")
     a = state["args"]
+    if a.get("head") == "masked":
+        masked = MaskedPFN(a["d"], a["layers"], a["heads"])
+        masked.load_state_dict(state["model"])
+        return masked.eval()
     model = JointPFN(
         a["d"], a["layers"], a["heads"], a["components"], a["rank"],
         head=a.get("head", "columns"), steps=a.get("em_steps", 2),
@@ -54,7 +62,7 @@ def queries(t: Tasks, width: int) -> dict[str, torch.Tensor]:
 
 
 def scores(
-    scorer: Joint | copula.Copula, t: Tasks, hidden: dict
+    scorer: Joint | Chained | copula.Copula, t: Tasks, hidden: dict
 ) -> dict[str, torch.Tensor]:
     """Mean log p per cell (b,) for whole rows and each hidden-cell query."""
     x = t.queries.double() if isinstance(scorer, copula.Copula) else t.queries
@@ -107,16 +115,23 @@ def consistency(joint: Joint, row: torch.Tensor, column: int) -> torch.Tensor:
 
 @torch.no_grad()
 def evaluate(
-    models: dict[str, JointPFN], tasks: int, chunk: int, kinds: list[str]
+    models: dict[str, JointPFN | MaskedPFN],
+    tasks: int,
+    chunk: int,
+    kinds: list[str],
+    device: torch.device,
+    held_out: int = 256,
 ) -> dict:
     """Per-cell means of every metric, and the worst consistency gap per model."""
     g = torch.Generator().manual_seed(2468)
-    results, worst = {}, dict.fromkeys(models, 0.0)
+    joints = [name for name, model in models.items() if isinstance(model, JointPFN)]
+    results, worst = {}, dict.fromkeys(joints, 0.0)
     for kind, width, rows in itertools.product(kinds, WIDTHS, ROWS):
         t = sample(
             tasks, rows, width, VIEWS, 256, g, exact=True,
             kind=KINDS[kind], missing=False, density=True,
         )  # fmt: skip
+        t = replace(t, queries=t.queries[:, :held_out])
         hidden = queries(t, width)
         truth = t.density.log_prob(t.queries)
         exact = {
@@ -125,17 +140,25 @@ def evaluate(
             / hidden["given"][:, 0].sum(1),
         }
         found = {name: [] for name in ("copula", *models)}
+        gaps = {name: [] for name in models if name not in joints}
         bare = replace(t, density=None)
         for i in range(0, tasks, chunk):
             part = bare[i : i + chunk]
             masks = {k: v[i : i + chunk] for k, v in hidden.items()}
             fitted = copula.fit(part.context, part.observed.any(2), part.columns)
             found["copula"].append(scores(fitted, part, masks))
+            on = part.to(device)
+            masks = {k: v.to(device) for k, v in masks.items()}
             for name, model in models.items():
-                joint = model(part.context, part.observed, part.columns, VIEWS)
-                found[name].append(scores(joint, part, masks))
-                if i == 0 and width == 4 and rows == 64:
-                    gap = consistency(joint[:4], part.queries[:4, 0], 1)
+                joint = model(on.context, on.observed, on.columns, VIEWS)
+                found[name].append(
+                    {k: v.cpu() for k, v in scores(joint, on, masks).items()}
+                )
+                if name in gaps:
+                    a, b = joint.log_prob(on.queries, 0), joint.log_prob(on.queries, 1)
+                    gaps[name].append(((a - b).abs().mean(1) / on.columns.sum(1)).cpu())
+                elif i == 0 and width == 4 and rows == 64:
+                    gap = consistency(joint[:4], on.queries[:4, 0], 1)
                     worst[name] = max(worst[name], float(gap.max()))
         merged = {
             name: {k: torch.cat([f[k] for f in parts]) for k in parts[0]}
@@ -153,6 +176,8 @@ def evaluate(
                         for k in value
                     }
                 )
+        for name, parts in gaps.items():
+            cell[name]["order_gap"] = float(torch.cat(parts).mean())
         results[f"{kind}/{width}/{rows}"] = cell
         print(f"{kind}/{width}/{rows}", json.dumps(cell), flush=True)
     return {"cells": results, "consistency_gap": worst}
@@ -170,13 +195,21 @@ def main() -> None:
         "--kinds", default=",".join(KINDS), help="task kinds to evaluate"
     )
     parser.add_argument("--out", default="eval_joint")
+    parser.add_argument("--device", default="cpu", help="where the models run")
+    parser.add_argument(
+        "--held-out", type=int, default=256, help="held-out rows scored per task"
+    )
     args = parser.parse_args()
+    device = torch.device(args.device)
     models = {
-        label: load(Path(path)) for label, path in (m.split("=", 1) for m in args.model)
+        label: load(Path(path)).to(device)
+        for label, path in (m.split("=", 1) for m in args.model)
     }
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    result = evaluate(models, args.tasks, args.chunk, args.kinds.split(","))
+    result = evaluate(
+        models, args.tasks, args.chunk, args.kinds.split(","), device, args.held_out
+    )
     (out / "evaluation.json").write_text(json.dumps(result, indent=1))
     print(json.dumps(result["consistency_gap"]))
 

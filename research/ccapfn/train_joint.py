@@ -5,7 +5,10 @@ A CCAPFN body encodes the context and its column tokens give the joint (see
 in proportion to a task's cells, so every shape gets about the same number of
 tasks, and fills a batch of about ``--cells`` body cells; held-out rows skip
 the body. The loss is the joint negative log-likelihood of ``--queries``
-held-out rows per task, per existing cell.
+held-out rows per task, per existing cell. With ``--head masked`` the model is
+the masked-head baseline instead (see ``masked.py``): held-out rows go through
+the body with random cells hidden, count towards the cells, and the loss is
+the negative log-likelihood per hidden cell.
 
 Validation scores fixed two-view tasks against their exact densities: the
 excess nats per cell over the truth, of the model and of a cross-validated
@@ -35,6 +38,7 @@ from pathlib import Path
 import copula
 import torch
 from joint import JointPFN, warm_from_joint
+from masked import MaskedPFN
 from prior import KINDS, Tasks, sample
 from train import _update, optimiser, set_rate
 
@@ -117,7 +121,7 @@ def summarise(excess: dict[str, torch.Tensor]) -> dict[str, dict[str, float]]:
 
 @torch.no_grad()
 def validate(
-    model: JointPFN, sets: dict[str, Check], rt: Runtime
+    model: JointPFN | MaskedPFN, sets: dict[str, Check], rt: Runtime
 ) -> dict[str, dict[str, dict[str, float]]]:
     """The model's excess nats per cell over the truth, and its lead on the copula."""
     model.eval()
@@ -168,9 +172,10 @@ def arguments() -> argparse.ArgumentParser:
     parser.add_argument("--rank", type=int, default=16)
     parser.add_argument(
         "--head",
-        choices=("columns", "anchored"),
+        choices=("columns", "anchored", "masked"),
         default="columns",
-        help="column tokens write the mixture, or it is anchored to context rows",
+        help="column tokens write the mixture, it is anchored to context rows, or "
+        "the masked-head baseline",
     )
     parser.add_argument(
         "--em-steps", type=int, default=2, help="EM refinements in the anchored head"
@@ -273,7 +278,7 @@ def runtime(args: argparse.Namespace) -> Runtime:
 class Run:
     """What a run carries from step to step, and across ``--resume``."""
 
-    model: JointPFN
+    model: JointPFN | MaskedPFN
     opt: torch.optim.AdamW
     scaler: torch.amp.GradScaler
     g: torch.Generator
@@ -302,12 +307,18 @@ class Run:
 def start(args: argparse.Namespace, rt: Runtime, resumed: dict | None) -> Run:
     """A fresh or warm-started run, or the one ``resumed`` holds."""
     torch.manual_seed(args.seed)
-    model = JointPFN(
-        args.d, args.layers, args.heads, args.components, args.rank,
-        Path(args.warm_from) if args.warm_from else None, args.head, args.em_steps,
-    )  # fmt: skip
+    warm = Path(args.warm_from) if args.warm_from else None
+    if args.head == "masked":
+        model = MaskedPFN(args.d, args.layers, args.heads, warm)
+    else:
+        model = JointPFN(
+            args.d, args.layers, args.heads, args.components, args.rank, warm,
+            args.head, args.em_steps,
+        )  # fmt: skip
     if resumed:
         model.load_state_dict(resumed["model"])
+    elif args.warm_joint and args.head == "masked":
+        model.load_body(Path(args.warm_joint))
     elif args.warm_joint:
         warm_from_joint(model, Path(args.warm_joint))
     model = model.to(rt.device)
@@ -322,6 +333,17 @@ def start(args: argparse.Namespace, rt: Runtime, resumed: dict | None) -> Run:
     return Run(
         model, opt, scaler, g, resumed["step"], resumed["minutes"], resumed["log"]
     )
+
+
+def batch_loss(
+    model: JointPFN | MaskedPFN, tasks: Tasks, rt: Runtime, g: torch.Generator
+) -> torch.Tensor:
+    """Joint negative log-likelihood per cell, or the masked head's per hidden cell."""
+    with torch.autocast(rt.device.type, dtype=rt.dtype, enabled=rt.amp):
+        fitted = model(tasks.context, tasks.observed, tasks.columns, VIEWS)
+        if isinstance(model, MaskedPFN):
+            return fitted.loss(tasks.queries, g)
+    return -(fitted.log_prob(tasks.queries).mean(1) / tasks.columns.sum(1)).mean()
 
 
 def main() -> None:
@@ -366,12 +388,11 @@ def main() -> None:
         minutes = before + session
         set_rate(opt, args, step, minutes)
         rows, width = shapes[int(torch.multinomial(cells, 1, generator=run.g))]
-        b = rt.chips * max(2, args.cells // ((rows + 1) * VIEWS * width))
+        held = args.queries if args.head == "masked" else 0  # these pass the body too
+        b = rt.chips * max(2, args.cells // ((rows + 1 + held) * VIEWS * width))
         kind = KINDS[args.kind] if args.kind else None
         tasks = rt.place(sample(b, rows, width, VIEWS, args.queries, run.g, kind=kind))
-        with torch.autocast(rt.device.type, dtype=rt.dtype, enabled=rt.amp):
-            joint = model(tasks.context, tasks.observed, tasks.columns, VIEWS)
-        loss = -(joint.log_prob(tasks.queries).mean(1) / tasks.columns.sum(1)).mean()
+        loss = batch_loss(model, tasks, rt, run.g)
         _update(loss, model, opt, run.scaler)
         rt.sync()
         run.step, run.minutes = step, minutes

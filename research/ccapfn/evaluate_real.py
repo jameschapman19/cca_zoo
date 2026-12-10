@@ -32,6 +32,7 @@ import pandas as pd
 import torch
 from evaluate_joint import load, queries, scores
 from joint import JointPFN
+from masked import MaskedPFN
 
 SUITE = 353  # OpenML-CTR23
 API = "https://www.openml.org/api/v1/json"
@@ -132,7 +133,10 @@ def tasks(
 
 @torch.no_grad()
 def evaluate(
-    models: dict[str, JointPFN], tables: dict[str, np.ndarray], b: int, chunk: int
+    models: dict[str, JointPFN | MaskedPFN],
+    tables: dict[str, np.ndarray],
+    b: int,
+    chunk: int,
 ) -> dict:
     """Mean log-likelihood per cell for every scorer, query, table, width and size.
 
