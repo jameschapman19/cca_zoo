@@ -57,3 +57,19 @@ and the gain from four components against the ceiling.
 python plot_anchored.py results/anchored_cpu/evaluation.json \
     results/joint_v0_gpu/mixture_ceiling.json results/anchored_cpu/anchored.png
 ```
+
+## Sixteen components against four
+
+A second matched pair, on the same flow setup but with fixed orthogonal slots
+(d548409): anchored K = 16 (2750 steps) against anchored K = 4 (2820 steps),
+scored on the same 64 fresh tasks per cell (`evaluation_k16.json`).
+
+Sixteen components beat four by 0.0002–0.0025 nats per cell on whole rows, in
+every cell, against the 0.004–0.035 that four gain over one. With 256 rows or
+fewer, there is too little data to use more than four components. Fixed slots
+reproduce the learned slots' gain over K = 1 (0.021 and 0.035 at 256 rows).
+
+The heads spread their weight over more components as rows grow. The exponential
+of the weights' entropy rises from 2.0 to 3.4 for K = 4 and from 7 to 11 for
+K = 16, at 8 columns per view from 32 to 256 rows. That counts weights, not
+distinct components, so it overstates how many are really in use.

@@ -1,0 +1,225 @@
+{
+ "cells": {
+  "flow/4/32": {
+   "copula": {
+    "joint_excess": 0.3420056729876344,
+    "given_excess": 0.36942426400824224
+   },
+   "anchoredK4": {
+    "joint_excess": 0.2087191112326141,
+    "given_excess": 0.2428444626172881,
+    "joint_lead": 0.13328656175502035,
+    "given_lead": 0.1265798013909541,
+    "single_lead": 0.15746430491642394
+   },
+   "anchoredK16": {
+    "joint_excess": 0.20754789557561848,
+    "given_excess": 0.24144781780407576,
+    "joint_lead": 0.13445777741201598,
+    "given_lead": 0.12797644620416643,
+    "single_lead": 0.15740492669581152
+   },
+   "ctrlK1": {
+    "joint_excess": 0.21321163774162555,
+    "given_excess": 0.2459247775534299,
+    "joint_lead": 0.1287940352460089,
+    "given_lead": 0.12349948645481229,
+    "single_lead": 0.13863193678414398
+   }
+  },
+  "flow/4/64": {
+   "copula": {
+    "joint_excess": 0.27549842338911684,
+    "given_excess": 0.29575413515615595
+   },
+   "anchoredK4": {
+    "joint_excess": 0.13468311231791358,
+    "given_excess": 0.1551221760533386,
+    "joint_lead": 0.14081531107120326,
+    "given_lead": 0.14063195910281734,
+    "single_lead": 0.1329655764592196
+   },
+   "anchoredK16": {
+    "joint_excess": 0.13342119809099767,
+    "given_excess": 0.1539657086150888,
+    "joint_lead": 0.14207722529811917,
+    "given_lead": 0.14178842654106716,
+    "single_lead": 0.13404802494992576
+   },
+   "ctrlK1": {
+    "joint_excess": 0.14950086738222762,
+    "given_excess": 0.17056981658976073,
+    "joint_lead": 0.12599755600688922,
+    "given_lead": 0.12518431856639523,
+    "single_lead": 0.10939057497385031
+   }
+  },
+  "flow/4/128": {
+   "copula": {
+    "joint_excess": 0.23423668462720068,
+    "given_excess": 0.26450590907691374
+   },
+   "anchoredK4": {
+    "joint_excess": 0.1020365691230408,
+    "given_excess": 0.12533804278343227,
+    "joint_lead": 0.13220011550415986,
+    "given_lead": 0.1391678662934815,
+    "single_lead": 0.17299965936983816
+   },
+   "anchoredK16": {
+    "joint_excess": 0.10075305471232507,
+    "given_excess": 0.12363884965731772,
+    "joint_lead": 0.13348362991487558,
+    "given_lead": 0.14086705941959604,
+    "single_lead": 0.17881303717733707
+   },
+   "ctrlK1": {
+    "joint_excess": 0.12148492343740411,
+    "given_excess": 0.14982604446692638,
+    "joint_lead": 0.11275176118979655,
+    "given_lead": 0.11467986460998741,
+    "single_lead": 0.12676832012441472
+   }
+  },
+  "flow/4/256": {
+   "copula": {
+    "joint_excess": 0.2114129467600644,
+    "given_excess": 0.240434370101282
+   },
+   "anchoredK4": {
+    "joint_excess": 0.09593898485631033,
+    "given_excess": 0.11533200303229389,
+    "joint_lead": 0.11547396190375409,
+    "given_lead": 0.12510236706898809,
+    "single_lead": 0.12811500269573767
+   },
+   "anchoredK16": {
+    "joint_excess": 0.09403952574329086,
+    "given_excess": 0.1128521893903817,
+    "joint_lead": 0.11737342101677356,
+    "given_lead": 0.12758218071090027,
+    "single_lead": 0.13274144599610477
+   },
+   "ctrlK1": {
+    "joint_excess": 0.11735842266902072,
+    "given_excess": 0.1434427911237472,
+    "joint_lead": 0.0940545240910437,
+    "given_lead": 0.09699157897753481,
+    "single_lead": 0.08444970310894602
+   }
+  },
+  "flow/8/32": {
+   "copula": {
+    "joint_excess": 0.4218921428909792,
+    "given_excess": 0.4512273138287097
+   },
+   "anchoredK4": {
+    "joint_excess": 0.26492231645851483,
+    "given_excess": 0.3040551140704879,
+    "joint_lead": 0.1569698264324644,
+    "given_lead": 0.14717219975822177,
+    "single_lead": 0.14948834236726247
+   },
+   "anchoredK16": {
+    "joint_excess": 0.26410325686082636,
+    "given_excess": 0.30359218910349184,
+    "joint_lead": 0.15778888603015287,
+    "given_lead": 0.14763512472521784,
+    "single_lead": 0.15185306517174899
+   },
+   "ctrlK1": {
+    "joint_excess": 0.2691371115488348,
+    "given_excess": 0.29310315682165267,
+    "joint_lead": 0.15275503134214444,
+    "given_lead": 0.15812415700705698,
+    "single_lead": 0.13956408022001118
+   }
+  },
+  "flow/8/64": {
+   "copula": {
+    "joint_excess": 0.33555808689948186,
+    "given_excess": 0.3509634528984946
+   },
+   "anchoredK4": {
+    "joint_excess": 0.18455850842639887,
+    "given_excess": 0.21007891098151704,
+    "joint_lead": 0.15099957847308304,
+    "given_lead": 0.14088454191697758,
+    "single_lead": 0.1537649216329386
+   },
+   "anchoredK16": {
+    "joint_excess": 0.18400071063462786,
+    "given_excess": 0.20974789608721695,
+    "joint_lead": 0.15155737626485405,
+    "given_lead": 0.14121555681127768,
+    "single_lead": 0.15534581126437969
+   },
+   "ctrlK1": {
+    "joint_excess": 0.1979715297284842,
+    "given_excess": 0.21222510511797482,
+    "joint_lead": 0.13758655717099771,
+    "given_lead": 0.1387383477805198,
+    "single_lead": 0.11279580948710773
+   }
+  },
+  "flow/8/128": {
+   "copula": {
+    "joint_excess": 0.2941923662948568,
+    "given_excess": 0.3238566503576624
+   },
+   "anchoredK4": {
+    "joint_excess": 0.14193805831041578,
+    "given_excess": 0.16370610909202074,
+    "joint_lead": 0.15225430798444095,
+    "given_lead": 0.16015054126564163,
+    "single_lead": 0.15489205717487553
+   },
+   "anchoredK16": {
+    "joint_excess": 0.1416905013902579,
+    "given_excess": 0.16529154114154437,
+    "joint_lead": 0.15250186490459883,
+    "given_lead": 0.15856510921611797,
+    "single_lead": 0.15731751713603503
+   },
+   "ctrlK1": {
+    "joint_excess": 0.17017393431524402,
+    "given_excess": 0.1927175360625762,
+    "joint_lead": 0.12401843197961272,
+    "given_lead": 0.13113911429508615,
+    "single_lead": 0.096937163856565
+   }
+  },
+  "flow/8/256": {
+   "copula": {
+    "joint_excess": 0.23795658740865655,
+    "given_excess": 0.2456647086002252
+   },
+   "anchoredK4": {
+    "joint_excess": 0.11367291302951076,
+    "given_excess": 0.13053671238316292,
+    "joint_lead": 0.1242836743791458,
+    "given_lead": 0.11512799621706231,
+    "single_lead": 0.16111792813929252
+   },
+   "anchoredK16": {
+    "joint_excess": 0.11236793226600371,
+    "given_excess": 0.1299953555525817,
+    "joint_lead": 0.12558865514265286,
+    "given_lead": 0.11566935304764352,
+    "single_lead": 0.16437636063376895
+   },
+   "ctrlK1": {
+    "joint_excess": 0.1489564713334558,
+    "given_excess": 0.16959522451628709,
+    "joint_lead": 0.08900011607520077,
+    "given_lead": 0.07606948408393814,
+    "single_lead": 0.06416789269890624
+   }
+  }
+ },
+ "consistency_gap": {
+  "anchoredK4": 2.8072971581138972e-05,
+  "anchoredK16": 2.5087527150802202e-05,
+  "ctrlK1": 4.888882494569202e-05
+ }
+}
