@@ -102,15 +102,18 @@ def _gaussian(
 ) -> torch.Tensor:
     """Log N(z_shown; 0, R_shown) for rows z (..., m, c) and R (..., c, c).
 
-    ``shown`` is (..., 1 or m, c); hidden cells are marginalised out.
+    ``shown`` is (..., 1 or m, c); hidden cells are marginalised out. A singular
+    R, as at zero shrinkage when two columns have identical ranks, has no
+    density: -inf, so cross-validation never picks it.
     """
     on = shown.to(z.dtype)
     cov = correlation[..., None, :, :] * on[..., :, None] * on[..., None, :]
     cov = cov + torch.diag_embed(1 - on)
-    chol = torch.linalg.cholesky(cov)
+    chol, singular = torch.linalg.cholesky_ex(cov)
     white = torch.linalg.solve_triangular(chol, (z * on)[..., None], upper=False)
     logdet = 2 * torch.diagonal(chol, dim1=-2, dim2=-1).log().sum(-1)
-    return -0.5 * ((white[..., 0] ** 2).sum(-1) + logdet + LOG2PI * on.sum(-1))
+    logp = -0.5 * ((white[..., 0] ** 2).sum(-1) + logdet + LOG2PI * on.sum(-1))
+    return torch.where(singular == 0, logp, -torch.inf)
 
 
 def _correlation(

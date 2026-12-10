@@ -9,9 +9,11 @@ one column given all the others.
 
 Each table keeps its numeric columns that look continuous (at least 50 distinct
 values, none taking over 5% of rows), less those OpenML marks as ignored or row
-ids, standardised. A task draws a random subset
-of those columns, splits it into two views (2 to 4 columns each for width 4, 5
-to 8 for width 8, as in training), and draws random context and held-out rows.
+ids and any whose rank correlation with an earlier kept column exceeds 0.999
+(an exact copy makes the true density singular), standardised. A task draws a
+random subset of those columns, splits it into two views (2 to 4 columns each
+for width 4, 5 to 8 for width 8, as in training), and draws random context and
+held-out rows.
 
 Run: python evaluate_real.py --model anchored=a/joint.pt --model ctrlK1=k/joint.pt
 """
@@ -35,6 +37,7 @@ SUITE = 353  # OpenML-CTR23
 API = "https://www.openml.org/api/v1/json"
 VIEWS, WIDTHS, ROWS, HELD_OUT = 2, (4, 8), (32, 64, 128, 256), 256
 LOW = {4: 2, 8: 5}  # fewest columns per view at each width, as in training
+DUPLICATE = 0.999  # rank correlation above which a column copies an earlier one
 
 
 @dataclass
@@ -89,7 +92,13 @@ def continuous(frame: pd.DataFrame, ignored: set[str]) -> np.ndarray:
         if numeric[c].nunique() >= 50
         and numeric[c].value_counts(normalize=True).iloc[0] <= 0.05
     ]
-    data = numeric[keep].dropna().to_numpy(np.float64)
+    complete = numeric[keep].dropna()
+    ranks = complete.rank().corr().abs().to_numpy()
+    distinct = []
+    for i in range(len(keep)):
+        if all(ranks[i, j] <= DUPLICATE for j in distinct):
+            distinct.append(i)
+    data = complete.iloc[:, distinct].to_numpy(np.float64)
     data = (data - data.mean(0)) / data.std(0)
     assert np.isfinite(data).all()
     return data
