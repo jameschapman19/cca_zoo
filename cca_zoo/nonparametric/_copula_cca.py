@@ -66,6 +66,10 @@ class CopulaCCA(BaseModel):
         scorers_: Fitted per-view normal-score maps.
 
     References:
+        Liu, H., Lafferty, J., & Wasserman, L. (2009). The nonparanormal:
+        Semiparametric estimation of high dimensional undirected graphs.
+        Journal of Machine Learning Research, 10, 2295-2328.
+
         Hoff, P. D. (2007). Extending the rank likelihood for semiparametric
         copula estimation. The Annals of Applied Statistics, 1(1), 265-283.
 
