@@ -147,8 +147,11 @@ class MaskedPFN(nn.Module):
         return Chained(self, mean, std, ids, columns, rows, keys)
 
     def load_body(self, checkpoint: Path) -> None:
-        """Load a joint checkpoint's body; the head keeps its initialisation."""
+        """Load a masked checkpoint whole, or a joint checkpoint's body alone."""
         state = torch.load(checkpoint, map_location="cpu")["model"]
+        if state.keys() == self.state_dict().keys():
+            self.load_state_dict(state)
+            return
         self.body.load_state_dict(
             {
                 k.removeprefix("body."): v
