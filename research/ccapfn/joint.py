@@ -395,11 +395,15 @@ class JointPFN(nn.Module):
 def warm_from_joint(model: JointPFN, checkpoint: Path) -> None:
     """Load a joint checkpoint's body and warp into ``model``.
 
-    Both heads' column MLPs give the warp in their first BINS + 4 outputs, so
-    a column head's warp carries over to an anchored head; the rest of the
-    head keeps its initialisation.
+    A checkpoint with the same head loads whole. Otherwise both heads' column
+    MLPs give the warp in their first BINS + 4 outputs, so a column head's
+    warp carries over to an anchored head; the rest of the head keeps its
+    initialisation.
     """
     state = torch.load(checkpoint, map_location="cpu")["model"]
+    if state.keys() == model.state_dict().keys():
+        model.load_state_dict(state)
+        return
     model.body.load_state_dict(
         {k.removeprefix("body."): v for k, v in state.items() if k.startswith("body.")}
     )
