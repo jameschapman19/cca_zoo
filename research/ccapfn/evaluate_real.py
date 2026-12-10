@@ -1,0 +1,201 @@
+"""Evaluate joint-head checkpoints on real tables from OpenML-CTR23.
+
+Real tables have no known density, but the difference between two models'
+held-out log-likelihoods is the difference between their KL divergences from
+the truth, so the models are scored against the cross-validated Gaussian
+copula instead (positive lead = the model is better), on the same three queries
+as the synthetic evaluation: whole rows, the second view given the first, and
+one column given all the others.
+
+Each table keeps its numeric columns that look continuous (at least 50 distinct
+values, none taking over 5% of rows), less those OpenML marks as ignored or row
+ids, standardised. A task draws a random subset
+of those columns, splits it into two views (2 to 4 columns each for width 4, 5
+to 8 for width 8, as in training), and draws random context and held-out rows.
+
+Run: python evaluate_real.py --model anchored=a/joint.pt --model ctrlK1=k/joint.pt
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+import copula
+import numpy as np
+import pandas as pd
+import torch
+from evaluate_joint import load, queries, scores
+from joint import JointPFN
+
+SUITE = 353  # OpenML-CTR23
+API = "https://www.openml.org/api/v1/json"
+VIEWS, WIDTHS, ROWS, HELD_OUT = 2, (4, 8), (32, 64, 128, 256), 256
+LOW = {4: 2, 8: 5}  # fewest columns per view at each width, as in training
+
+
+@dataclass
+class Table:
+    """A batch of two-view tasks cut from one real table, padded like prior.Tasks."""
+
+    context: torch.Tensor  # (b, n, 2P)
+    observed: torch.Tensor  # (b, n, 2P)
+    queries: torch.Tensor  # (b, m, 2P)
+    columns: torch.Tensor  # (b, 2P)
+
+    def __getitem__(self, index: slice) -> Table:
+        """The tasks ``index`` picks."""
+        return Table(*(v[index] for v in vars(self).values()))
+
+
+def _get(url: str) -> dict:
+    """A JSON document from OpenML's API."""
+    return json.loads(subprocess.run(
+        ["curl", "-sf", "-m", "60", url], capture_output=True, text=True, check=True
+    ).stdout)  # fmt: skip
+
+
+def fetch(cache: Path) -> dict[str, tuple[Path, set[str]]]:
+    """Every suite table as parquet in ``cache``, by name, with its ignored columns.
+
+    OpenML's ignored and row-id columns are identifiers or leak the target.
+    """
+    cache.mkdir(parents=True, exist_ok=True)
+    found = {}
+    for i in _get(f"{API}/study/{SUITE}")["study"]["data"]["data_id"]:
+        path = cache / f"{i}.pq"
+        meta = _get(f"{API}/data/{i}")["data_set_description"]
+        if not path.exists():
+            subprocess.run(
+                ["curl", "-sf", "-m", "300", "-o", str(path), meta["parquet_url"]],
+                check=True,
+            )
+        ignored = meta.get("ignore_attribute") or []
+        ignored = [ignored] if isinstance(ignored, str) else ignored
+        found[meta["name"]] = path, {*ignored, meta.get("row_id_attribute")}
+    return found
+
+
+def continuous(frame: pd.DataFrame, ignored: set[str]) -> np.ndarray:
+    """The table's continuous-looking numeric columns, complete rows, standardised."""
+    numeric = frame.drop(columns=ignored & {*frame}).select_dtypes("number")
+    numeric = numeric.loc[:, numeric.isna().mean() <= 0.1]
+    keep = [
+        c
+        for c in numeric
+        if numeric[c].nunique() >= 50
+        and numeric[c].value_counts(normalize=True).iloc[0] <= 0.05
+    ]
+    data = numeric[keep].dropna().to_numpy(np.float64)
+    data = (data - data.mean(0)) / data.std(0)
+    assert np.isfinite(data).all()
+    return data
+
+
+def tasks(
+    data: np.ndarray, width: int, rows: int, b: int, g: np.random.Generator
+) -> Table:
+    """``b`` tasks of ``rows`` context rows and HELD_OUT held-out rows."""
+    used = min(2 * width, data.shape[1])
+    first = (used + 1) // 2
+    context = np.zeros((b, rows, VIEWS * width))
+    held_out = np.zeros((b, HELD_OUT, VIEWS * width))
+    columns = np.zeros((b, VIEWS * width), bool)
+    slots = np.r_[np.arange(first), width + np.arange(used - first)]
+    for i in range(b):
+        picked = g.permutation(data.shape[1])[:used]
+        order = g.permutation(data.shape[0])[: rows + HELD_OUT]
+        x = data[np.ix_(order, picked)]
+        context[i][:, slots] = x[:rows]
+        held_out[i][:, slots] = x[rows:]
+        columns[i, slots] = True
+    columns_t = torch.from_numpy(columns)
+    return Table(
+        torch.from_numpy(context).float(),
+        columns_t[:, None].expand(b, rows, -1).clone(),
+        torch.from_numpy(held_out).float(),
+        columns_t,
+    )
+
+
+@torch.no_grad()
+def evaluate(
+    models: dict[str, JointPFN], tables: dict[str, np.ndarray], b: int, chunk: int
+) -> dict:
+    """Mean log-likelihood per cell for every scorer, query, table, width and size.
+
+    ``se`` holds the standard error over tasks of each model's lead over the copula.
+    """
+    results = {}
+    for (name, data), width, rows in (
+        (t, w, r) for t in tables.items() for w in WIDTHS for r in ROWS
+    ):
+        if data.shape[1] < 2 * LOW[width]:
+            continue
+        seed = [sum(map(ord, name)), width, rows]
+        t = tasks(data, width, rows, b, np.random.default_rng(seed))
+        hidden = queries(t, width)
+        found = {k: [] for k in ("copula", *models)}
+        for i in range(0, b, chunk):
+            part = t[i : i + chunk]
+            masks = {k: v[i : i + chunk] for k, v in hidden.items()}
+            fitted = copula.fit(part.context, part.observed.any(2), part.columns)
+            found["copula"].append(scores(fitted, part, masks))
+            for label, model in models.items():
+                joint = model(part.context, part.observed, part.columns, VIEWS)
+                found[label].append(scores(joint, part, masks))
+        merged = {
+            k: {q: torch.cat([f[q] for f in parts]) for q in parts[0]}
+            for k, parts in found.items()
+        }
+        cell = {
+            "columns": int(min(2 * width, data.shape[1])),
+            "loglik": {
+                k: {q: float(v.mean()) for q, v in value.items()}
+                for k, value in merged.items()
+            },
+            "se": {
+                k: {
+                    q: float((v - merged["copula"][q]).std() / b**0.5)
+                    for q, v in merged[k].items()
+                }
+                for k in models
+            },
+        }
+        results[f"{name}/{width}/{rows}"] = cell
+        print(f"{name}/{width}/{rows}", json.dumps(cell["loglik"]), flush=True)
+    return results
+
+
+def main() -> None:
+    """Parse arguments, fetch the suite, evaluate and save."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--model", action="append", required=True, help="LABEL=path/joint.pt"
+    )
+    parser.add_argument("--tasks", type=int, default=32, help="tasks per cell")
+    parser.add_argument("--chunk", type=int, default=16)
+    parser.add_argument("--cache", default="openml_cache")
+    parser.add_argument("--out", default="eval_real")
+    args = parser.parse_args()
+    models = {
+        label: load(Path(path)) for label, path in (m.split("=", 1) for m in args.model)
+    }
+    tables = {}
+    for name, (path, ignored) in fetch(Path(args.cache)).items():
+        data = continuous(pd.read_parquet(path), ignored)
+        if data.shape[1] >= 2 * LOW[WIDTHS[0]]:
+            assert len(data) >= ROWS[-1] + HELD_OUT, name
+            tables[name] = data
+    print(f"{len(tables)} tables:", {k: v.shape for k, v in tables.items()}, flush=True)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    result = evaluate(models, tables, args.tasks, args.chunk)
+    (out / "evaluation.json").write_text(json.dumps(result, indent=1))
+
+
+if __name__ == "__main__":
+    main()
