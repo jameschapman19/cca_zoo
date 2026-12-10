@@ -4,8 +4,8 @@ Panels 1 and 2: excess nats per cell over the exact density, for whole held-out
 rows and for the second view given the first, against context size, for every
 model and the copula. Panel 3: how much the four-component mixture gains over
 one Gaussian, for the anchored head (over its control) and for version 0's
-column head (K = 4 over K = 1), with the most four components can gain given
-unlimited data. All average over view widths.
+column head (K = 4 over K = 1), with the ceiling: the most four components
+can gain on whole rows given unlimited data. All average over view widths.
 
 Run: python plot_anchored.py eval/evaluation.json mixture_ceiling.json out.png
 """
@@ -74,8 +74,8 @@ def main() -> None:
         items.append((ys[-1], label, colour))
     ax.plot(ROWS, [room] * len(ROWS), color=INK, lw=1, ls="--")
     ax.plot(ROWS, [0] * len(ROWS), color=GRID, lw=1)
-    ax.annotate(f"unlimited-data room for K = 4: {room:.3f}", (ROWS[0], room),
-                xytext=(0, 6), textcoords="offset points", fontsize=9,
+    ax.annotate(f"ceiling, whole rows: {room:.3f}", (ROWS[0], room),
+                xytext=(0, 5), textcoords="offset points", fontsize=9,
                 color=INK)  # fmt: skip
     style(ax, "Gain from four components")
     ax.set_xlim(right=ROWS[-1] * 3.2)
