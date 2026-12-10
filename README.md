@@ -105,6 +105,7 @@ z1, z2 = model.transform(test_views)  # each shape (200, 2)
 
 | Class | Description | Citation |
 |---|---|---|
+| `CopulaCCA` | Gaussian-copula CCA: linear CCA of rank-based normal scores, invariant to monotone transforms of each feature | Hoff (2007) |
 | `KCCA` | Kernel CCA | Hardoon, Szedmak & Shawe-Taylor (2004) |
 | `KGCCA` | Kernel Generalised CCA | Tenenhaus, Philippe & Frouin (2015) |
 | `KTCCA` | Kernel Tensor CCA | Luo et al. (2015) |

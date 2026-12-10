@@ -119,6 +119,35 @@ model = KTCCA(
 
 ---
 
+## CopulaCCA — CCA of rank-based normal scores
+
+**When to use:** The views are related monotonically but not linearly in the raw features, or
+the margins are skewed or heavy-tailed, so outliers dominate the covariances CCA relies on.
+
+Each feature is mapped to its normal score $\Phi^{-1}(\hat F_j(x))$, with $\hat F_j$ the
+training empirical distribution function, and the scores are fitted by `MCCA`. This is CCA under
+a Gaussian copula (the nonparanormal of Liu, Lafferty & Wasserman, 2009): the canonical
+correlations are unchanged by any monotone transformation of any feature. New data is scored by
+interpolating the training distribution function, clamped outside its range.
+
+```mermaid
+flowchart LR
+    X1["view 1<br/>X₁ (n × p₁)"] --> S1["normal scores<br/>Φ⁻¹(F̂ⱼ(x))"]
+    X2["view 2<br/>X₂ (n × p₂)"] --> S2["normal scores<br/>Φ⁻¹(F̂ⱼ(x))"]
+    S1 --> M["MCCA<br/>(shrinkage)"]
+    S2 --> M
+    M --> Z1["latent Z₁"]
+    M --> Z2["latent Z₂"]
+```
+
+```python
+from cca_zoo.nonparametric import CopulaCCA
+
+model = CopulaCCA(n_components=1, shrinkage=0.1).fit([X1, X2])
+```
+
+---
+
 ## ManifoldCCA — transductive manifold CCA
 
 **When to use:** Two views share a single underlying coordinate that is embedded
