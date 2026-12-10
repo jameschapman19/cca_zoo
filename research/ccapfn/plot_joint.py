@@ -4,9 +4,10 @@ Figure 1 has one panel per kind: each model's and the copula's excess nats per
 cell over the exact density of whole held-out rows, against context size. Figure
 2 has one panel per query (whole rows, the second view given the first, one
 column given the rest): each model's lead on the copula, averaged over kinds.
-Both average over view widths.
+Both average over view widths. Given training logs, figure 3 has one panel per
+kind: each run's validation excess against training minutes, with the copula's.
 
-Run: python plot_joint.py eval/evaluation.json eval
+Run: python plot_joint.py eval/evaluation.json eval [LABEL=run/train_log.json ...]
 """
 
 from __future__ import annotations
@@ -47,7 +48,7 @@ def style(ax: plt.Axes, title: str) -> None:
     ax.set_xlabel("context rows")
 
 
-def labels(ax: plt.Axes, items: list[tuple[float, str, str]]) -> None:
+def labels(ax: plt.Axes, items: list[tuple[float, str, str]], x: float) -> None:
     """Direct labels right of each line's last point, spread so none overlap."""
     low, high = ax.get_ylim()
     gap = 0.045 * (high - low)
@@ -55,12 +56,12 @@ def labels(ax: plt.Axes, items: list[tuple[float, str, str]]) -> None:
     for end, text, color in sorted(items):
         y = max(end, placed[-1] + gap) if placed else end
         placed.append(y)
-        ax.annotate(text, (ROWS[-1], y), xytext=(6, 0), textcoords="offset points",
+        ax.annotate(text, (x, y), xytext=(6, 0), textcoords="offset points",
                     color=color, va="center", fontsize=10)  # fmt: skip
 
 
 def main() -> None:
-    """Read the evaluation and save both figures."""
+    """Read the evaluation and any training logs, and save the figures."""
     result = json.loads(Path(sys.argv[1]).read_text())
     out = Path(sys.argv[2])
     cells = result["cells"]
@@ -79,7 +80,7 @@ def main() -> None:
         style(ax, kind.capitalize())
     axes[0].set_ylim(bottom=0)
     for ax in axes:
-        labels(ax, ends[ax])
+        labels(ax, ends[ax], ROWS[-1])
     axes[0].set_ylabel("excess nats per cell over the truth")
     fig.suptitle("Whole held-out rows: lower is better", x=0.06, ha="left",
                  fontsize=14, color=INK)  # fmt: skip
@@ -95,12 +96,47 @@ def main() -> None:
             ax.plot(ROWS, ys, color=SERIES[i], lw=2, marker="o", ms=5)
             ends.append((ys[-1], name, SERIES[i]))
         style(ax, title)
-        labels(ax, ends)
+        labels(ax, ends, ROWS[-1])
     axes[0].set_ylabel("lead on the copula, nats per predicted cell")
     fig.suptitle("Above zero beats the cross-validated Gaussian copula (all kinds)",
                  x=0.06, ha="left", fontsize=14, color=INK)  # fmt: skip
     fig.tight_layout()
     fig.savefig(out / "leads.png", dpi=200)
+    if len(sys.argv) > 3:
+        training(dict(a.split("=", 1) for a in sys.argv[3:]), out)
+
+
+def training(logs: dict[str, str], out: Path) -> None:
+    """Validation excess on whole rows against training minutes, per kind."""
+    runs = {k: json.loads(Path(v).read_text()) for k, v in logs.items()}
+    fig, axes = plt.subplots(1, 3, figsize=(13.33, 5.6), sharey=True)
+    ends = {}
+    last = max(e["minutes"] for log in runs.values() for e in log if "validation" in e)
+    for ax, kind in zip(axes, KINDS, strict=True):
+        ends[ax] = []
+        for i, (name, log) in enumerate(runs.items()):
+            points = [(e["minutes"], e["validation"]["excess"]["joint"][kind])
+                      for e in log if "validation" in e]  # fmt: skip
+            ax.plot(*zip(*points, strict=True), color=SERIES[i], lw=2)
+            ends[ax].append((points[-1][1], name, SERIES[i]))
+        floor = next(iter(runs.values()))[0]["copula_excess"]["joint"][kind]
+        ax.plot([0, last], [floor, floor], color=MUTED, lw=1.2, ls=(0, (4, 2)))
+        ends[ax].append((floor, "copula", MUTED))
+        ax.set_title(kind.capitalize(), loc="left", fontsize=12, color=INK,
+                     fontweight="bold")  # fmt: skip
+        ax.grid(color=GRID, lw=0.8)
+        ax.tick_params(colors=MUTED, length=0)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        ax.set_xlabel("training minutes")
+    axes[0].set_ylim(bottom=0)
+    for ax in axes:
+        labels(ax, ends[ax], last)
+    axes[0].set_ylabel("validation excess nats per cell")
+    fig.suptitle("Training: whole held-out rows, lower is better", x=0.06,
+                 ha="left", fontsize=14, color=INK)  # fmt: skip
+    fig.tight_layout()
+    fig.savefig(out / "training.png", dpi=200)
 
 
 if __name__ == "__main__":
