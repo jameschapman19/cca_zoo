@@ -1,11 +1,12 @@
-"""Kaggle notebook: version 0 of the joint head on a TPU, with K = 1 and K = 4.
+"""Kaggle notebook: the row-anchored joint head against one Gaussian, on a TPU.
 
 Fetches the code and the 12-layer CCAPFN checkpoint at a pinned commit, checks
 it is on the TPU VM image, then trains two joint heads in turn on the
-checkpoint's body, one Gaussian (K = 1) and a mixture of four (K = 4), each for
-a fixed time on every chip. Validation logs each model's excess nats per cell
-over the exact density, and its lead on a cross-validated Gaussian copula, by
-kind and context size. Outputs land in run_k1 and run_k4.
+checkpoint's body, each for a fixed time on every chip and on every kind of
+task: the row-anchored mixture of four (K = 4), then the column head with one
+Gaussian (K = 1) as its control. Validation logs each model's excess nats per
+cell over the exact density, and its lead on a cross-validated Gaussian copula,
+by kind and context size. Outputs land in run_anchored and run_k1.
 """
 
 import importlib.util
@@ -14,7 +15,7 @@ import subprocess
 import sys
 import urllib.request
 
-COMMIT = "5c4ddb146321d59d7541f07969055daa5cbe774f"
+COMMIT = "68ee82385fe96e5fa389aa5d047a0dbcfc78d8b8"
 BASE = (
     f"https://raw.githubusercontent.com/jameschapman19/cca_zoo/{COMMIT}/research/ccapfn"
 )
@@ -27,7 +28,11 @@ urllib.request.urlretrieve(f"{BASE}/results/tpu12/ccapfn.pt", "ccapfn.pt")
 if importlib.util.find_spec("torch_xla") is None:
     raise RuntimeError("no PyTorch/XLA, so this session is not on the TPU VM image")
 MINUTES = "85"  # each; the week's TPU quota has about 3.9 hours left
-for components in ("1", "4"):
+ARMS = {
+    "run_anchored": ("--head", "anchored", "--components", "4"),
+    "run_k1": ("--head", "columns", "--components", "1"),
+}
+for out, arm in ARMS.items():
     subprocess.run(
         [
             sys.executable,
@@ -35,8 +40,7 @@ for components in ("1", "4"):
             "--tpu",
             "--warm-from",
             "ccapfn.pt",
-            "--components",
-            components,
+            *arm,
             "--cells",
             "100000",
             "--minutes",
@@ -44,7 +48,7 @@ for components in ("1", "4"):
             "--validate-every",
             "250",
             "--out",
-            f"run_k{components}",
+            out,
         ],
         check=True,
         env={**os.environ, "PJRT_DEVICE": "TPU"},
