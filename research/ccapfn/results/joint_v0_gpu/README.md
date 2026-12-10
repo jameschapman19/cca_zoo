@@ -37,6 +37,33 @@ copula fitted to the same context; positive means the model is better.
   conditionals.
 - Both runs were still improving slowly at 68 minutes.
 
+## Room for the mixture
+
+`mixture_ceiling.py` fits K-component mixtures directly to 12,000 rows from
+each task's true density, after mapping each column to normal scores through
+its empirical CDF, and scores 4,000 more (8 tasks per kind and width). With the
+marginals exact, any gain from extra components is in the dependence structure.
+
+| Kind | K = 2 | K = 4 | K = 8 | K = 16 |
+|---|---|---|---|---|
+| linear, monotone | ≤ 0 | ≤ 0 | ≤ 0 | ≤ 0 |
+| flow, 4 columns per view | +0.021 | +0.031 | +0.039 | +0.041 |
+| flow, 8 columns per view | +0.013 | +0.029 | +0.037 | +0.039 |
+
+Gains are held-out nats per cell over K = 1, with standard errors of
+0.004–0.013 across tasks. Linear and monotone dependence is exactly Gaussian, as
+built, so extra components only overfit. On flow, four components have room
+for about 0.03 nats per cell with unlimited data; the trained K = 4 model
+gained 0.004–0.005, about a sixth of it. So the family is not the limit; the
+network does not reach the best mixture. With 32–256 context rows the
+attainable gain is below the unlimited-data figure, by an amount not measured
+here.
+
+An earlier version of this test used kernel-smoothed marginals. The prior's
+piecewise-linear warps give marginal densities with jumps that smoothing
+blurs, and extra components then patched the marginals: it showed gains on
+monotone tasks, where none are possible. Rank-based marginals remove that.
+
 Figures: `excess.png` (excess per kind), `leads.png` (lead per query, averaged
 over kinds), `training.png` (validation excess against training minutes).
 Regenerate with
