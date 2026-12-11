@@ -16,6 +16,8 @@ for width 4, 5 to 8 for width 8, as in training), and draws random context and
 held-out rows: 256 per task, or the first ``--held-out`` of them.
 
 Run: python evaluate_real.py --model anchored=a/joint.pt --model ctrlK1=k/joint.pt
+Add ``--baseline mixture --baseline tabpfn`` for density_baselines' scorers, and
+``--shard 0/3`` to score every third table only, to split a run across machines.
 """
 
 from __future__ import annotations
@@ -23,10 +25,12 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import copula
+import density_baselines
 import numpy as np
 import pandas as pd
 import torch
@@ -143,11 +147,15 @@ def evaluate(
     b: int,
     chunk: int,
     held: int = HELD_OUT,
+    baselines: dict[str, Callable] | None = None,
 ) -> dict:
     """Mean log-likelihood per cell for every scorer, query, table, width and size.
 
-    ``se`` holds the standard error over tasks of each model's lead over the copula.
+    ``se`` holds the standard error over tasks of each scorer's lead over the
+    copula, and ``tasks`` every task's score, so runs on the same tasks can be
+    paired. ``baselines`` maps labels to scorers like density_baselines.mixture.
     """
+    baselines = baselines or {}
     results = {}
     for (name, data), width, rows in (
         (t, w, r) for t in tables.items() for w in WIDTHS for r in ROWS
@@ -157,7 +165,7 @@ def evaluate(
         seed = [sum(map(ord, name)), width, rows]
         t = tasks(data, width, rows, b, np.random.default_rng(seed), held)
         hidden = queries(t, width)
-        found = {k: [] for k in ("copula", *models)}
+        found = {k: [] for k in ("copula", *models, *baselines)}
         for i in range(0, b, chunk):
             part = t[i : i + chunk]
             masks = {k: v[i : i + chunk] for k, v in hidden.items()}
@@ -166,6 +174,9 @@ def evaluate(
             for label, model in models.items():
                 joint = model(part.context, part.observed, part.columns, VIEWS)
                 found[label].append(scores(joint, part, masks))
+            for label, scorer in baselines.items():
+                g = np.random.default_rng([*seed, i, sum(map(ord, label))])
+                found[label].append(scorer(part, width, g))
         merged = {
             k: {q: torch.cat([f[q] for f in parts]) for q in parts[0]}
             for k, parts in found.items()
@@ -181,7 +192,11 @@ def evaluate(
                     q: float((v - merged["copula"][q]).std() / b**0.5)
                     for q, v in merged[k].items()
                 }
-                for k in models
+                for k in (*models, *baselines)
+            },
+            "tasks": {
+                k: {q: [round(float(x), 5) for x in v] for q, v in value.items()}
+                for k, value in merged.items()
             },
         }
         results[f"{name}/{width}/{rows}"] = cell
@@ -193,8 +208,12 @@ def main() -> None:
     """Parse arguments, fetch the suite, evaluate and save."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--model", action="append", required=True, help="LABEL=path/joint.pt"
+        "--model", action="append", default=[], help="LABEL=path/joint.pt"
     )
+    parser.add_argument(
+        "--baseline", action="append", default=[], choices=("mixture", "tabpfn")
+    )
+    parser.add_argument("--shard", default="0/1", help="i/n: every nth table from i")
     parser.add_argument("--tasks", type=int, default=32, help="tasks per cell")
     parser.add_argument("--chunk", type=int, default=16)
     parser.add_argument("--cache", default="openml_cache")
@@ -207,7 +226,9 @@ def main() -> None:
         label: load(Path(path)) for label, path in (m.split("=", 1) for m in args.model)
     }
     tables = {}
-    for name, (path, ignored) in fetch(Path(args.cache)).items():
+    shard, shards = map(int, args.shard.split("/"))
+    found = sorted(fetch(Path(args.cache)).items())[shard::shards]
+    for name, (path, ignored) in found:
         data = continuous(pd.read_parquet(path), ignored)
         if data.shape[1] >= 2 * LOW[WIDTHS[0]]:
             assert len(data) >= ROWS[-1] + HELD_OUT, name
@@ -215,7 +236,8 @@ def main() -> None:
     print(f"{len(tables)} tables:", {k: v.shape for k, v in tables.items()}, flush=True)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    result = evaluate(models, tables, args.tasks, args.chunk, args.held_out)
+    baselines = {k: getattr(density_baselines, k) for k in args.baseline}
+    result = evaluate(models, tables, args.tasks, args.chunk, args.held_out, baselines)
     (out / "evaluation.json").write_text(json.dumps(result, indent=1))
 
 
