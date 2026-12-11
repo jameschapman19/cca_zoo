@@ -59,6 +59,10 @@ class Table:
         """The tasks ``index`` picks."""
         return Table(*(v[index] for v in vars(self).values()))
 
+    def to(self, device: torch.device) -> Table:
+        """The same tasks on ``device``."""
+        return Table(*(v.to(device) for v in vars(self).values()))
+
 
 def _get(url: str) -> dict:
     """A JSON document from OpenML's API."""
@@ -176,6 +180,10 @@ def evaluate(
             on = part.to(device)
             on_masks = {k: v.to(device) for k, v in masks.items()}
             for label, model in models.items():
+                label_seed = [*seed, i, sum(map(ord, label))]
+                torch.manual_seed(
+                    int(np.random.default_rng(label_seed).integers(2**31))
+                )
                 joint = model(on.context, on.observed, on.columns, VIEWS)
                 found[label].append(
                     {k: v.cpu() for k, v in scores(joint, on, on_masks).items()}

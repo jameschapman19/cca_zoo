@@ -235,7 +235,7 @@ def evaluate(
                 found[label] = per_cell(loglik, missing)
 
         timed("copula", lambda: score_joint(None, t, missing))
-        on = Table(*(v.to(device) for v in vars(t).values()))
+        on = t.to(device)
         for label, model in models.items():
             # the CCAPFN body draws random column ids on every forward
             label_seed = np.random.default_rng([*seed, sum(map(ord, label))])
