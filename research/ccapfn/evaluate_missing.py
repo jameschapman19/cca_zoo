@@ -159,7 +159,7 @@ def score_chained(
 
     ``chains`` holds each order's per-task, per-row orders of missing columns.
     """
-    out = torch.zeros(len(chains[0]), *missing.shape[:2], dtype=torch.float64)
+    out = torch.zeros(len(chains), *missing.shape[:2], dtype=torch.float64)
     fits = 0
     for i, present in enumerate(t.columns):
         slots = present.nonzero()[:, 0]
