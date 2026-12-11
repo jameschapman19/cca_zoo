@@ -552,6 +552,63 @@ def _posterior(
     return count, centre, cov
 
 
+def _condition(
+    z: torch.Tensor, seen: torch.Tensor, centre: torch.Tensor, cov: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Unseen scores at their conditional means under N(centre, cov), and spreads.
+
+    Rows z (b, n, c) come back filled, with the fills' conditional covariances
+    (b, n, c, c); seen scores keep their values and get zero rows and columns.
+    """
+    o = seen.to(z.dtype)
+    known = cov[:, None] * (o[..., :, None] * o[..., None, :])
+    chol = torch.linalg.cholesky(known + torch.diag_embed(1 - o))
+    gap = ((z - centre[:, None]) * o)[..., None]
+    solved = torch.cholesky_solve(gap, chol)[..., 0]  # Sigma_OO^-1 (z_O - mu_O)
+    filled = centre[:, None] + (cov[:, None] @ solved[..., None])[..., 0]
+    across = cov[:, None] * o[..., None, :]  # Sigma_{., O}
+    white = torch.linalg.solve_triangular(chol, across.mT, upper=False)
+    rest = cov[:, None] - white.mT @ white
+    unseen = 1 - o
+    return filled, rest * (unseen[..., :, None] * unseen[..., None, :])
+
+
+def _gaussian_em(
+    z: torch.Tensor,
+    seen: torch.Tensor,
+    weight: torch.Tensor,
+    kappa: torch.Tensor,
+    tau: torch.Tensor,
+    steps: int = 3,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """One NIW-regularised Gaussian of rows with unseen scores, by EM.
+
+    Rows z (b, n, c), ``seen`` where observed, count with ``weight`` (b, n).
+    The prior centre is zero with strength ``kappa`` (b, 1), the prior
+    covariance the identity with strength ``tau`` (b, 1). Returns the centre
+    (b, c), covariance (b, c, c), the rows filled at their conditional means
+    and those fills' conditional covariances (b, n, c, c). With every score
+    seen, the first step is the exact posterior and the rest change nothing.
+    """
+    b, _, c = z.shape
+    w = weight[..., None]
+    o = seen.to(z.dtype)
+    eye = torch.eye(c, dtype=z.dtype, device=z.device)
+    count = weight.sum(1, keepdim=True)  # (b, 1)
+    centre = (w * o * z).sum(1) / ((w * o).sum(1) + kappa)
+    cov = eye.expand(b, c, c)
+    for _ in range(steps):
+        filled, extra = _condition(z, seen, centre, cov)
+        centre = (w * filled).sum(1) / (count + kappa)
+        gap = filled - centre[:, None]
+        scatter = torch.einsum("bn,bnc,bnd->bcd", weight, gap, gap)
+        scatter = scatter + (weight[..., None, None] * extra).sum(1)
+        scatter = scatter + kappa[..., None] * centre[:, :, None] * centre[:, None]
+        cov = (scatter + tau[..., None] * eye) / (count + tau)[..., None]
+    filled, extra = _condition(z, seen, centre, cov)
+    return centre, cov, filled, extra
+
+
 def _responsibility(
     z: torch.Tensor, logit: torch.Tensor, centre: torch.Tensor, cov: torch.Tensor
 ) -> torch.Tensor:
@@ -689,8 +746,11 @@ class KernelHead(nn.Module):
     is one Gaussian, the copula; a near 1 with small kernels is a kernel
     density estimate. Neighbourhoods weigh distance on the scores against
     learned attention between the rows' representations, and leave each row
-    out of its own. Every row with all cells observed is a kernel; row
-    weights are learned. The conditional of this joint given some cells is a
+    out of its own. Every row with an observed cell is a kernel; row
+    weights are learned. A row's missing scores sit at their conditional
+    means under the overall Gaussian, fitted by EM (Dempster, Laird and Rubin
+    1977), and their conditional covariance widens its kernel and its
+    neighbours' scatter. The conditional of this joint given some cells is a
     softmax over the context rows: attention whose denominator is the
     marginal.
     """
@@ -760,29 +820,28 @@ class KernelHead(nn.Module):
             kappa, tau0, tau = (nn.functional.softplus(raw[:, :3]) + 0.01).split(1, -1)
             shrink = torch.sigmoid(raw[:, 3:4])[..., None]  # (b, 1, 1)
             bandwidth, reach = raw[:, 4:].exp().split(1, -1)
-            complete = (observed | ~columns[:, None]).all(-1) & observed.any(-1)
             held = (observed & columns[:, None]).to(dtype)
+            alive = held.any(-1)  # rows with any observed cell get a kernel
             row = (rows * held[..., None]).sum(2) / held.sum(2).clamp_min(1)[..., None]
             square = on[:, None, :, None] * on[:, None, None, :]
             outside = torch.diag_embed(1 - on)[:, None]
             eye = torch.eye(c, dtype=dtype, device=z.device)
-            weight = complete[..., None].to(dtype)
-            _, centre, overall = _posterior(
-                weight, z, kappa, tau0, eye.expand(b, 1, c, c)
+            seen = observed | ~columns[:, None]
+            centre, overall, z, extra = _gaussian_em(
+                z, seen, alive.to(dtype), kappa, tau0
             )
-            overall = overall * square + outside
+            centre, overall = centre[:, None], overall[:, None] * square + outside
 
             gap = ((z[:, :, None] - z[:, None]) ** 2).sum(-1) / on.sum(1)[:, None, None]
             attend = torch.einsum("bid,bjd->bij", self.query(row), self.key(row))
             logits = attend / math.sqrt(rows.shape[-1]) - gap / (2 * reach[..., None])
             alone = torch.eye(n, dtype=torch.bool, device=z.device)
             near = torch.softmax(
-                logits.masked_fill(alone | ~complete[:, None], -math.inf), -1
+                logits.masked_fill(alone | ~alive[:, None], -math.inf), -1
             )
             first = near @ z  # (b, n, c)
-            second = (near @ (z[..., :, None] * z[..., None, :]).flatten(2)).view(
-                b, n, c, c
-            )
+            moments = z[..., :, None] * z[..., None, :] + extra  # E[z z^T] per row
+            second = (near @ moments.flatten(2)).view(b, n, c, c)
             outer = z[..., :, None] * first[..., None, :]
             scatter = second - outer - outer.mT + z[..., :, None] * z[..., None, :]
             count = 1 / (near**2).sum(-1)[..., None, None]  # effective neighbours
@@ -790,9 +849,9 @@ class KernelHead(nn.Module):
             local = (count * scatter + strength * overall) / (count + strength)
             weight_logit, spread = self.row(row).unbind(-1)
             scale = (bandwidth * spread.exp())[..., None, None]
-            cov = scale * local * square + outside + NOISE * eye
+            cov = scale * local * square + outside + NOISE * eye + extra
             middle = centre + shrink * (z - centre)
-            logit = weight_logit.masked_fill(~complete, -math.inf)
+            logit = weight_logit.masked_fill(~alive, -math.inf)
             loading = torch.linalg.cholesky(cov) * on[:, None, :, None]
             noise = torch.full_like(middle, JITTER)
             return Joint(marginal, logit, middle * on[:, None], loading, noise)

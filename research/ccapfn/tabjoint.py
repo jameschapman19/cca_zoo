@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import copy
 import math
+from collections.abc import Callable
 from functools import cache
 
 import torch
@@ -92,17 +93,58 @@ def _passes(
     return torch.cat(parts, 1)
 
 
+def hot_deck(standard: torch.Tensor) -> torch.Tensor:
+    """``standard`` (b, n, c) with each NaN drawn from its column's observed values.
+
+    Hot-deck imputation: TabPFN needs every target, and draws keep each
+    column's observed distribution. With 30% of a column missing it costs its
+    marginal about 0.01 nats per value, against 0.05 for passing NaN targets.
+    A column with nothing observed is filled with zeros, its standardised mean.
+    """
+    b, n, c = standard.shape
+    seen = ~standard.isnan()
+    weights = seen.mT.reshape(b * c, n).float()
+    weights = torch.where(weights.sum(1, keepdim=True) > 0, weights, 1.0)
+    picks = torch.multinomial(weights, n, replacement=True)
+    donors = standard.mT.reshape(b * c, n).gather(1, picks).view(b, c, n).mT
+    return torch.where(seen, standard, donors).nan_to_num(0.0)
+
+
+def by_length(
+    make: Callable[[torch.Tensor], torch.Tensor],
+    standard: torch.Tensor,
+    lengths: torch.Tensor,
+    rows: bool,
+) -> torch.Tensor:
+    """``make`` on each group of tasks with the same number of real rows.
+
+    TabPFN takes no row mask, so each group is cut to its own rows rather than
+    passing padded rows; with ``rows`` the output's row axis (1) is padded back
+    with zeros. Outputs come back in task order.
+    """
+    n = standard.shape[1]
+    outs, tasks = [], []
+    for length in lengths.unique().tolist():
+        group = (lengths == length).nonzero()[:, 0]
+        out = make(standard[group, :length])
+        if rows:
+            out = nn.functional.pad(out, (0, 0, 0, 0, 0, n - length))
+        outs.append(out)
+        tasks.append(group)
+    return torch.cat(outs)[torch.cat(tasks).argsort()]
+
+
 def marginal_logits(network: nn.Module, standard: torch.Tensor) -> torch.Tensor:
     """Each column's marginal logits (b, c, B).
 
     ``standard`` (b, n, c) holds the standardised context values, NaN where
-    unobserved.
+    unobserved; those targets are hot-decked.
     """
     b, n, c = standard.shape
     order = torch.randperm(n, generator=torch.Generator().manual_seed(0))
     spread = torch.special.ndtri((order + 0.5) / n).to(standard)
     feature = torch.cat([spread, spread.new_zeros(1)])[:, None, None]
-    y = standard.permute(1, 0, 2).reshape(n, b * c)
+    y = hot_deck(standard).permute(1, 0, 2).reshape(n, b * c)
     logits = _passes(network, feature.expand(n + 1, b * c, 1), y, "logits")
     return logits[0].view(b, c, -1)
 
@@ -111,13 +153,14 @@ def cell_cards(network: nn.Module, standard: torch.Tensor) -> torch.Tensor:
     """Cards (b, n, c, EMBED): each cell's embedding as the target of the rest.
 
     ``standard`` (b, n, c) holds the standardised context values, zero in
-    padded columns and NaN where unobserved.
+    padded columns and NaN where unobserved: NaN features stay for TabPFN to
+    handle, and NaN targets are hot-decked.
     """
     b, n, c = standard.shape
     alone = torch.eye(c, dtype=torch.bool, device=standard.device)
     x = torch.where(alone[None, :, None], 0.0, standard[:, None])  # (b, c, n, c)
     x = x.reshape(b * c, n, c).transpose(0, 1)
-    y = standard.permute(1, 0, 2).reshape(n, b * c)
+    y = hot_deck(standard).permute(1, 0, 2).reshape(n, b * c)
     cards = _passes(network, x, y, "target")
     return cards.view(n, b, c, EMBED).transpose(0, 1)
 
@@ -190,12 +233,20 @@ class TabJoint(nn.Module):
         standard = (context - mean[:, None]) / std[:, None]
         standard = torch.where(observed, standard, torch.nan)
         standard = torch.where(columns[:, None], standard, 0.0).float()
+        lengths = observed.any(-1) * torch.arange(1, n + 1, device=context.device)
+        lengths = lengths.amax(1)  # each task's rows up to its last observed one
         with torch.no_grad():
-            logits = marginal_logits(network, standard)
+            logits = by_length(
+                lambda part: marginal_logits(network, part), standard, lengths, False
+            )
             if not self.tune:
-                cards = self.make_cards(network, standard)
+                cards = by_length(
+                    lambda part: self.make_cards(network, part), standard, lengths, True
+                )
         if self.tune:
-            cards = self.make_cards(self.cards, standard)
+            cards = by_length(
+                lambda part: self.make_cards(self.cards, part), standard, lengths, True
+            )
         h = self.embed(cards.float())
         h = torch.cat([h, self.summary.expand(b, 1, c, -1)], 1)
         rows = observed.any(2)

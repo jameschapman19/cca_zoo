@@ -346,11 +346,12 @@ def sample(
     bucket (2 to 4 for width 4, 16 to 32 rows for 32), or equal it if ``exact``.
     ``kind=None`` draws each task's nonlinearity, and takes a share ``causal`` of
     the tasks from the structural causal model prior; ``kind=CAUSAL`` takes them
-    all from it. ``missing`` lets some tasks lose views in some context rows, at
-    a rate up to 0.3. ``density`` attaches the tasks' exact densities; for causal
-    tasks ``ancestral`` puts the first nodes in the first view, so that view
-    has an exact density too. The reference rows come from a generator of their
-    own, so ``g`` advances the same however many there are.
+    all from it. ``missing`` lets some tasks lose views in some context rows,
+    and some lose single cells, each at a rate up to 0.3. ``density`` attaches
+    the tasks' exact densities; for causal tasks ``ancestral`` puts the first
+    nodes in the first view, so that view has an exact density too. The
+    reference rows come from a generator of their own, so ``g`` advances the
+    same however many there are.
     """
     args = (rows, width, views, queries, g, exact, missing, density)
     if kind == CAUSAL:
@@ -386,13 +387,20 @@ def _present(
     g: torch.Generator,
     missing: bool,
 ) -> torch.Tensor:
-    """(b, rows, M*P) context cells present: real rows and columns, less lost views."""
+    """(b, rows, M*P) context cells present: real rows and columns, less losses.
+
+    With ``missing``, half the tasks lose whole views in some rows, and a
+    quarter lose single cells completely at random, each at a rate up to 0.3.
+    """
     b, width = n.shape[0], columns.shape[1] // views
     some = torch.rand(b, 1, 1, generator=g) < 0.5
     rate = torch.rand(b, 1, 1, generator=g) * 0.3 * some
     lost = torch.rand(b, rows, views, generator=g) < rate * missing
     present = (torch.arange(rows) < n[:, None])[..., None] & columns[:, None]
-    return present & ~lost.repeat_interleave(width, 2)
+    scattered = torch.rand(b, 1, 1, generator=g) < 0.25
+    cell_rate = torch.rand(b, 1, 1, generator=g) * 0.3 * scattered
+    dropped = torch.rand(b, rows, width * views, generator=g) < cell_rate * missing
+    return present & ~lost.repeat_interleave(width, 2) & ~dropped
 
 
 def _cca(
