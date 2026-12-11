@@ -21,7 +21,8 @@ BASE = (
 )
 CODE = (
     "prior.py", "scm.py", "warps.py", "model.py", "joint.py", "masked.py",
-    "copula.py", "density_baselines.py", "evaluate_joint.py", "evaluate_real.py",
+    "tabjoint.py", "copula.py", "density_baselines.py", "evaluate_joint.py",
+    "evaluate_real.py",
 )  # fmt: skip
 subprocess.run(
     [sys.executable, "-m", "pip", "install", "-q", "tabpfn==10.3.0"], check=True

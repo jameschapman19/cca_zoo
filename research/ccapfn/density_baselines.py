@@ -32,6 +32,7 @@ better marginals buy and what modelling the dependence beyond a Gaussian buys.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import cache
 from typing import TYPE_CHECKING
 
@@ -125,7 +126,7 @@ def _regressor() -> TabPFNRegressor:
     )
 
 
-def _tabpfn_log_density(
+def tabpfn_log_density(
     x: np.ndarray, y: np.ndarray, x_held: np.ndarray, y_held: np.ndarray
 ) -> np.ndarray:
     """Log-density of y_held given x_held per row, from TabPFN fitted on (x, y)."""
@@ -149,7 +150,7 @@ def tabpfn(t: Table, width: int, g: np.random.Generator) -> dict[str, torch.Tens
             x = context[:, order[:k]] if k else noise[: len(context)]
             x_held = held[:, order[:k]] if k else noise[len(context) :]
             factors.append(
-                _tabpfn_log_density(x, context[:, column], x_held, held[:, column])
+                tabpfn_log_density(x, context[:, column], x_held, held[:, column])
             )
         factors = np.stack(factors)
         terms = {
@@ -205,31 +206,95 @@ def _shrunk_correlation(z: torch.Tensor) -> torch.Tensor:
     return copula._shrink(correlation, shrinkage[fits.argmax()])
 
 
-def _kernels(z: torch.Tensor, centres: torch.Tensor, cov: torch.Tensor) -> torch.Tensor:
-    """Log of the mean of N(z; centre, cov) over centres (n, s), for rows z (m, s)."""
-    chol = torch.linalg.cholesky(cov)
+def _kernels(
+    z: torch.Tensor, centres: torch.Tensor, cov: torch.Tensor, shown: torch.Tensor
+) -> torch.Tensor:
+    """Log of the mean of N(z; centre, cov) over centres (n, c), for rows z (m, c).
+
+    ``shown`` (m or 1, c) marks each row's cells; the rest are marginalised out.
+    """
+    on = shown.to(z.dtype).expand_as(z)
+    masked = cov * on[:, :, None] * on[:, None, :] + torch.diag_embed(1 - on)
+    chol = torch.linalg.cholesky(masked)  # (m, c, c)
+    centred = (z[:, None] - centres[None]) * on[:, None]  # (m, n, c)
     white = torch.linalg.solve_triangular(
-        chol, (z[:, None] - centres[None]).unsqueeze(-1), upper=False
+        chol[:, None], centred.unsqueeze(-1), upper=False
     )[..., 0]
-    logdet = 2 * torch.diagonal(chol).log().sum()
-    log_n = -0.5 * ((white**2).sum(-1) + logdet + z.shape[1] * copula.LOG2PI)
+    logdet = 2 * torch.diagonal(chol, dim1=-2, dim2=-1).log().sum(-1)
+    log_n = -0.5 * ((white**2).sum(-1) + (logdet + on.sum(-1) * copula.LOG2PI)[:, None])
     return torch.logsumexp(log_n, 1) - np.log(len(centres))
 
 
-def _scored(
-    log_z: Callable[[torch.Tensor], torch.Tensor],
-    z_held: torch.Tensor,
-    log_marginal: torch.Tensor,
-    first: int,
-    second: int,
-) -> dict[str, float]:
-    """The three queries from a log-density of normal scores over column subsets."""
-    standard = -0.5 * (z_held**2 + copula.LOG2PI)
+@dataclass
+class ScoreDensity:
+    """A consistent density for one task's held-out rows, on TabPFN's normal scores.
+
+    The density of any subset of a row's cells is the density of their normal
+    scores times each cell's Jacobian, the ratio of TabPFN's marginal density
+    to the standard normal's at its score.
+    """
+
+    z: torch.Tensor  # (m, c) normal scores of the held-out rows
+    log_marginal: torch.Tensor  # (m, c) TabPFN's log marginal density per cell
+    log_z: Callable[[torch.Tensor], torch.Tensor]  # shown (m or 1, c) -> (m,)
+
+    def log_prob(self, shown: torch.Tensor) -> torch.Tensor:
+        """Log p (m,) of the cells ``shown`` (m or 1, c) marks, the rest out."""
+        standard = -0.5 * (self.z**2 + copula.LOG2PI)
+        return self.log_z(shown) + ((self.log_marginal - standard) * shown).sum(-1)
+
+
+def tabpfn_gaussian(
+    context: np.ndarray, held: np.ndarray, g: np.random.Generator
+) -> ScoreDensity:
+    """TabPFN's marginals joined by a shrunk Gaussian copula."""
+    z_context, z_held, log_marginal = _tabpfn_scores(context, held, g)
+    correlation = _shrunk_correlation(z_context)
+    return ScoreDensity(
+        z_held,
+        log_marginal,
+        lambda shown: copula._gaussian(z_held, correlation, shown),
+    )
+
+
+def tabpfn_kernels(
+    context: np.ndarray, held: np.ndarray, g: np.random.Generator
+) -> ScoreDensity:
+    """TabPFN's marginals joined by one Gaussian per context row.
+
+    All kernels share the covariance h^2 R (R the shrunk correlation of the
+    scores, h chosen by FOLDS-fold cross-validation from BANDWIDTHS): the
+    simplest consistent density whose conditionals are nonlinear, a locally
+    weighted mixture of the rows near the known cells.
+    """
+    z_context, z_held, log_marginal = _tabpfn_scores(context, held, g)
+    correlation = _shrunk_correlation(z_context)
+    fold = torch.arange(len(z_context)) % copula.FOLDS
+    everything = torch.ones(1, z_context.shape[1], dtype=torch.bool)
+    fits = [
+        sum(
+            _kernels(
+                z_context[fold == k],
+                z_context[fold != k],
+                h**2 * correlation,
+                everything,
+            ).sum()
+            for k in range(copula.FOLDS)
+        )
+        for h in BANDWIDTHS
+    ]
+    cov = BANDWIDTHS[int(np.argmax(fits))] ** 2 * correlation
+    return ScoreDensity(
+        z_held, log_marginal, lambda shown: _kernels(z_held, z_context, cov, shown)
+    )
+
+
+def _scored(density: ScoreDensity, first: int, second: int) -> dict[str, float]:
+    """The three queries from a consistent density over the held-out rows."""
     columns = torch.arange(first + second)
 
     def log_prob(shown: torch.Tensor) -> np.ndarray:
-        jacobian = ((log_marginal - standard) * shown).sum(-1)
-        return (log_z(shown) + jacobian).numpy()
+        return density.log_prob(shown[None]).numpy()
 
     joint = log_prob(columns >= 0)
     terms = {
@@ -240,60 +305,32 @@ def _scored(
     return _per_cell(terms, first, second)
 
 
-def tabpfn_copula(
-    t: Table, width: int, g: np.random.Generator
+def _on_scores(
+    fit: Callable[[np.ndarray, np.ndarray, np.ndarray], ScoreDensity],
+    t: Table,
+    width: int,
+    g: np.random.Generator,
 ) -> dict[str, torch.Tensor]:
-    """Gaussian-copula scores (b,) per query with TabPFN v2's marginals."""
+    """Scores (b,) per query of a density on TabPFN's scores, fitted per task."""
     rows = []
     for i in range(len(t.columns)):
         first, second = _views(t.columns[i], width)
         order = np.r_[first, second]
         context = t.context[i].double().numpy()[:, order]
         held = t.queries[i].double().numpy()[:, order]
-        z_context, z_held, log_marginal = _tabpfn_scores(context, held, g)
-        correlation = _shrunk_correlation(z_context)
-
-        def log_z(shown: torch.Tensor) -> torch.Tensor:
-            return copula._gaussian(z_held, correlation, shown[None])
-
-        rows.append(_scored(log_z, z_held, log_marginal, len(first), len(second)))
+        rows.append(_scored(fit(context, held, g), len(first), len(second)))
     return _stack(rows)
+
+
+def tabpfn_copula(
+    t: Table, width: int, g: np.random.Generator
+) -> dict[str, torch.Tensor]:
+    """Gaussian-copula scores (b,) per query with TabPFN v2's marginals."""
+    return _on_scores(tabpfn_gaussian, t, width, g)
 
 
 def tabpfn_kernel(
     t: Table, width: int, g: np.random.Generator
 ) -> dict[str, torch.Tensor]:
-    """Kernel-density scores (b,) per query on TabPFN v2's normal scores.
-
-    One Gaussian per context row, all with covariance h^2 R (R the shrunk
-    correlation of the scores, h chosen by FOLDS-fold cross-validation from
-    BANDWIDTHS): the simplest consistent density whose conditionals are
-    nonlinear, a locally weighted mixture of the rows near the known cells.
-    """
-    rows = []
-    for i in range(len(t.columns)):
-        first, second = _views(t.columns[i], width)
-        order = np.r_[first, second]
-        context = t.context[i].double().numpy()[:, order]
-        held = t.queries[i].double().numpy()[:, order]
-        z_context, z_held, log_marginal = _tabpfn_scores(context, held, g)
-        correlation = _shrunk_correlation(z_context)
-        fold = torch.arange(len(z_context)) % copula.FOLDS
-        fits = [
-            sum(
-                _kernels(
-                    z_context[fold == k], z_context[fold != k], h**2 * correlation
-                ).sum()
-                for k in range(copula.FOLDS)
-            )
-            for h in BANDWIDTHS
-        ]
-        h = BANDWIDTHS[int(np.argmax(fits))]
-
-        def log_z(shown: torch.Tensor) -> torch.Tensor:
-            keep = shown.nonzero()[:, 0]
-            cov = h**2 * correlation[keep][:, keep]
-            return _kernels(z_held[:, keep], z_context[:, keep], cov)
-
-        rows.append(_scored(log_z, z_held, log_marginal, len(first), len(second)))
-    return _stack(rows)
+    """Kernel-density scores (b,) per query on TabPFN v2's normal scores."""
+    return _on_scores(tabpfn_kernels, t, width, g)

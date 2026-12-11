@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
-from density_baselines import _tabpfn_log_density
+from density_baselines import tabpfn_log_density
 from evaluate_real import LOW, continuous, fetch, tasks
 from scipy.special import logsumexp
 
@@ -37,7 +37,7 @@ def chain(
     for k, column in enumerate(order):
         x = context[:, order[:k]] if k else noise[: len(context)]
         x_held = held[:, order[:k]] if k else noise[len(context) :]
-        total += _tabpfn_log_density(x, context[:, column], x_held, held[:, column])
+        total += tabpfn_log_density(x, context[:, column], x_held, held[:, column])
     return total
 
 
