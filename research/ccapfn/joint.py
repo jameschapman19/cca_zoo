@@ -15,12 +15,15 @@ The warp works on context-standardised values s = (x - mean) / std. Inside
 [-EDGE, EDGE] it is z = Phi^-1(F(s)) with F piecewise linear over BINS equal
 bins; beyond, z continues linearly in s with its own slope, which gives the tail
 mass left over Gaussian tails. Every bin and both tails keep at least FLOOR of
-the mass, so z stays finite in float32.
+the mass, so z stays finite in float32. A Joint can instead take its marginals
+from TabPFN v2 (Bars): z = Phi^-1(F(s)) with F TabPFN's bar distribution over
+standardised values, half-normal beyond its outer borders, computed in float64.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, fields
 from pathlib import Path
 
@@ -76,27 +79,191 @@ def warp(
     return z * exists, log * exists
 
 
+def _floats(obj: object, change: Callable[[torch.Tensor], torch.Tensor]) -> object:
+    """A dataclass of tensors with ``change`` applied to every one of them."""
+    return type(obj)(*(change(getattr(obj, f.name)) for f in fields(obj)))
+
+
 @dataclass
-class Joint:
-    """A batch of joints over rows of c columns, padded columns marked."""
+class Spline:
+    """Learned monotone warps of each column, as in the module docstring."""
 
     mean: torch.Tensor  # (b, c) context means and spreads, for standardising
     std: torch.Tensor
     columns: torch.Tensor  # (b, c) column exists
     mass: torch.Tensor  # (b, c, BINS + 2): left tail, the bins, right tail
     slope: torch.Tensor  # (b, c, 2) dz/ds beyond the bins, left and right
+
+    def __call__(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Warped rows z (b, m, c) and log dz/dx (b, m, c), both zero when padded."""
+        return warp(x, self.mean, self.std, self.mass, self.slope, self.columns)
+
+    def __getitem__(self, index: slice) -> Spline:
+        """The warps of the tasks ``index`` picks."""
+        return _floats(self, lambda v: v[index])
+
+    def double(self) -> Spline:
+        """The same warps in float64."""
+        return _floats(self, lambda v: v.double() if v.is_floating_point() else v)
+
+    def grid(self, column: int, reach: float) -> torch.Tensor:
+        """Values x (b, G) of ``column`` reaching z = +-reach, dense in the bins."""
+        edges = torch.tensor([-EDGE, EDGE], dtype=self.mean.dtype)
+        z = ndtri(
+            torch.stack([self.mass[:, column, 0], 1 - self.mass[:, column, -1]], 1)
+        )
+        slope = self.slope[:, column]
+        lo = -EDGE - (reach + z[:, 0]).clamp_min(0) / slope[:, 0] - 1
+        hi = EDGE + (reach - z[:, 1]).clamp_min(0) / slope[:, 1] + 1
+        u = torch.linspace(0, 1, 20000, dtype=lo.dtype)
+        s = torch.cat(
+            [
+                lo[:, None] + (edges[0] - lo[:, None]) * u,
+                (edges[0] + 2 * EDGE * u).expand(lo.shape[0], -1),
+                edges[1] + (hi[:, None] - edges[1]) * u,
+            ],
+            1,
+        )
+        return self.mean[:, column, None] + self.std[:, column, None] * s
+
+
+HALF_NORMAL_MEDIAN = 0.6744897501960817  # Phi^-1(3/4): half a half-normal's mass
+
+
+@dataclass
+class Bars:
+    """TabPFN v2's marginal of each column, as its FullSupportBarDistribution.
+
+    A bar distribution over standardised values with half-normal tails.
+    """
+
+    mean: torch.Tensor  # (b, c) the context moments TabPFN standardised with
+    std: torch.Tensor
+    columns: torch.Tensor  # (b, c) column exists
+    logits: torch.Tensor  # (b, c, B) over the B bars
+    borders: torch.Tensor  # (B + 1,) shared by every column
+
+    def __call__(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Warped rows z (b, m, c) and log dz/dx (b, m, c), both zero when padded."""
+        borders = self.borders.double()
+        width = borders.diff()
+        u = ((x.double() - self.mean[:, None]) / self.std[:, None]).mT.contiguous()
+        log_p = torch.log_softmax(self.logits.double(), -1)  # (b, c, B)
+        p = log_p.exp()
+        below = torch.cumsum(p, -1) - p  # mass left of each bar
+        above = torch.flip(torch.cumsum(torch.flip(p, [-1]), -1), [-1]) - p
+        bar = (torch.searchsorted(borders, u) - 1).clamp(0, len(width) - 1)
+        p_bar = p.gather(-1, bar)
+        within = ((u - borders[bar]) / width[bar]).clamp(0, 1)
+        left = below.gather(-1, bar) + p_bar * within
+        right = above.gather(-1, bar) + p_bar * (1 - within)
+        log_pdf = log_p.gather(-1, bar) - width[bar].log()
+        for side, bar_mass, gap in (
+            (0, p[..., :1], borders[1] - u),
+            (1, p[..., -1:], u - borders[-2]),
+        ):
+            scale = width[-side] / HALF_NORMAL_MEDIAN
+            tail = gap > 0
+            outer = bar_mass * torch.special.erfc(gap / (scale * math.sqrt(2)))
+            inner = 1 - outer
+            log_tail = (
+                bar_mass.log()
+                + math.log(2 / math.sqrt(2 * math.pi))
+                - scale.log()
+                - 0.5 * (gap / scale) ** 2
+            )
+            log_pdf = torch.where(tail, log_tail, log_pdf)
+            if side == 0:
+                left, right = (
+                    torch.where(tail, outer, left),
+                    torch.where(tail, inner, right),
+                )
+            else:
+                left, right = (
+                    torch.where(tail, inner, left),
+                    torch.where(tail, outer, right),
+                )
+        tiny = torch.finfo(torch.float64).tiny
+        z = torch.where(
+            left < 0.5,
+            torch.special.ndtri(left.clamp_min(tiny)),
+            -torch.special.ndtri(right.clamp_min(tiny)),
+        )
+        log = log_pdf + 0.5 * z**2 + 0.5 * LOG2PI - self.std[..., None].log()
+        exists = self.columns[..., None]
+        return (z * exists).mT, (log * exists).mT
+
+    def __getitem__(self, index: slice) -> Bars:
+        """The marginals of the tasks ``index`` picks."""
+        return Bars(
+            self.mean[index], self.std[index], self.columns[index],
+            self.logits[index], self.borders,
+        )  # fmt: skip
+
+    def double(self) -> Bars:
+        """The same marginals; they are evaluated in float64 already."""
+        return Bars(
+            self.mean.double(), self.std.double(), self.columns,
+            self.logits.double(), self.borders.double(),
+        )  # fmt: skip
+
+    def grid(self, column: int, reach: float) -> torch.Tensor:
+        """Values x (b, G) of ``column`` reaching z = +-reach, dense in every bar."""
+        borders = self.borders.double()
+        width = borders.diff()
+        p = torch.softmax(self.logits[:, column].double(), -1)
+        beyond = math.erfc(reach / math.sqrt(2)) / 2  # Phi(-reach); ndtr underflows
+        reaches = []
+        for bar_mass, bar_width in ((p[:, 0], width[0]), (p[:, -1], width[-1])):
+            scale = bar_width / HALF_NORMAL_MEDIAN
+            share = (beyond / (2 * bar_mass)).clamp(max=0.5)
+            reaches.append(-scale * torch.special.ndtri(share) + scale)
+        u = torch.linspace(0, 1, 20000, dtype=torch.float64)
+        steps = torch.linspace(0, 1, 5, dtype=torch.float64)[:-1]
+        inside = (borders[1:-2, None] + width[1:-1, None] * steps).flatten()
+        s = torch.cat(
+            [
+                borders[1] - reaches[0][:, None] * (1 - u),
+                torch.cat([inside, borders[-2:-1]]).expand(len(p), -1),
+                borders[-2] + reaches[1][:, None] * u,
+            ],
+            1,
+        )
+        return self.mean[:, column, None] + self.std[:, column, None] * s
+
+
+@dataclass
+class Joint:
+    """A batch of joints over rows of c columns, padded columns marked."""
+
+    marginal: Spline | Bars  # each column's warp to normal scores
     logit: torch.Tensor  # (b, K) mixture weights
     mu: torch.Tensor  # (b, K, c)
     loading: torch.Tensor  # (b, K, c, r)
     noise: torch.Tensor  # (b, K, c) diagonal variances
 
+    @property
+    def columns(self) -> torch.Tensor:
+        """(b, c) column exists."""
+        return self.marginal.columns
+
     def __getitem__(self, index: slice) -> Joint:
         """The joints of the tasks ``index`` picks."""
-        return Joint(*(getattr(self, f.name)[index] for f in fields(self)))
+        return Joint(
+            self.marginal[index], self.logit[index], self.mu[index],
+            self.loading[index], self.noise[index],
+        )  # fmt: skip
+
+    def double(self) -> Joint:
+        """The same joint with its floating-point parameters in float64."""
+        return Joint(
+            self.marginal.double(), self.logit.double(), self.mu.double(),
+            self.loading.double(), self.noise.double(),
+        )  # fmt: skip
 
     def warp(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Warped rows z (b, m, c) and log dz/dx (b, m, c), both zero when padded."""
-        return warp(x, self.mean, self.std, self.mass, self.slope, self.columns)
+        return self.marginal(x)
 
     def log_prob(
         self, x: torch.Tensor, shown: torch.Tensor | None = None
@@ -209,7 +376,7 @@ class JointHead(nn.Module):
             exists = columns[..., None].to(tokens.dtype)
             pooled = (tokens * exists).sum(1) / exists.sum(1)
             return Joint(
-                mean.to(dtype), std.to(dtype), columns, mass, slope,
+                Spline(mean.to(dtype), std.to(dtype), columns, mass, slope),
                 self.weight(pooled), mu * columns[:, None],
                 loading * columns[:, None, :, None], noise,
             )  # fmt: skip
@@ -268,13 +435,19 @@ class AnchoredHead(nn.Module):
     refine the split. Rows with a missing cell stay out of the moments.
     """
 
-    def __init__(self, d: int, components: int = 4, steps: int = 2) -> None:
+    def __init__(
+        self, d: int, components: int = 4, steps: int = 2, warps: bool = True
+    ) -> None:
         super().__init__()
         self.components, self.steps = components, steps
-        self.column = nn.Sequential(
-            nn.LayerNorm(d), nn.Linear(d, 2 * d), nn.GELU(), nn.Linear(2 * d, BINS + 4)
-        )
-        _identity_warp(self.column[-1])
+        if warps:
+            self.column = nn.Sequential(
+                nn.LayerNorm(d),
+                nn.Linear(d, 2 * d),
+                nn.GELU(),
+                nn.Linear(2 * d, BINS + 4),
+            )
+            _identity_warp(self.column[-1])
         # Fixed orthogonal slots, at the scale of a token: they only need to differ,
         # and the learned query map can send them to any K questions.
         basis, _ = torch.linalg.qr(torch.randn(d, components))
@@ -305,14 +478,29 @@ class AnchoredHead(nn.Module):
         ``tokens`` (b, c, d) are the summary row's, ``rows`` (b, n, c, d) the
         context rows' representations; ``context`` (b, n, c) holds the values,
         ``observed`` marks them, and ``mean``, ``std`` (b, c) are their moments.
+        Each column's token gives its warp.
         """
         with torch.autocast(tokens.device.type, enabled=False):
             dtype = self.prior[-1].weight.dtype
+            mass, slope = _warp_parameters(self.column(tokens.to(dtype)))
+            marginal = Spline(mean.to(dtype), std.to(dtype), columns, mass, slope)
+            return self.fit(marginal, tokens, rows, context, observed)
+
+    def fit(
+        self,
+        marginal: Spline | Bars,
+        tokens: torch.Tensor,
+        rows: torch.Tensor,
+        context: torch.Tensor,
+        observed: torch.Tensor,
+    ) -> Joint:
+        """The Joint of the given marginals and a mixture over their scores."""
+        with torch.autocast(tokens.device.type, enabled=False):
+            dtype = self.prior[-1].weight.dtype
             tokens, rows = tokens.to(dtype), rows.to(dtype)
+            columns = marginal.columns
             b, _, c = context.shape
-            mass, slope = _warp_parameters(self.column(tokens))
-            mean, std = mean.to(dtype), std.to(dtype)
-            z, _ = warp(context.to(dtype), mean, std, mass, slope, columns)
+            z = marginal(context)[0].to(dtype)
             on = columns.to(dtype)
             pooled = (tokens * on[..., None]).sum(1) / on.sum(1, keepdim=True)
             kappa, tau, tau0, alpha = (
@@ -344,10 +532,7 @@ class AnchoredHead(nn.Module):
                     weight = complete * _responsibility(z, logit, centre, cov)
             loading = torch.linalg.cholesky(cov) * on[:, None, :, None]
             noise = torch.full_like(centre, JITTER)
-            return Joint(
-                mean, std, columns, mass, slope, logit, centre * on[:, None],
-                loading, noise,
-            )  # fmt: skip
+            return Joint(marginal, logit, centre * on[:, None], loading, noise)
 
 
 class JointPFN(nn.Module):

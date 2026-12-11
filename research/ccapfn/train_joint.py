@@ -40,6 +40,7 @@ import torch
 from joint import JointPFN, warm_from_joint
 from masked import MaskedPFN
 from prior import JOINT_KINDS, KINDS, Tasks, sample
+from tabjoint import TabJoint
 from train import _update, optimiser, set_rate
 
 VIEWS = 2
@@ -123,7 +124,7 @@ def summarise(excess: dict[str, torch.Tensor]) -> dict[str, dict[str, float]]:
 
 @torch.no_grad()
 def validate(
-    model: JointPFN | MaskedPFN, sets: dict[str, Check], rt: Runtime
+    model: JointPFN | MaskedPFN | TabJoint, sets: dict[str, Check], rt: Runtime
 ) -> dict[str, dict[str, dict[str, float]]]:
     """The model's excess nats per cell over the truth, and its lead on the copula."""
     model.eval()
@@ -181,6 +182,16 @@ def arguments() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--em-steps", type=int, default=2, help="EM refinements in the anchored head"
+    )
+    parser.add_argument(
+        "--body",
+        choices=("ccapfn", "tabpfn"),
+        default="ccapfn",
+        help="our CCAPFN body, or TabPFN v2's frozen network with adapter layers "
+        "(anchored head only)",
+    )
+    parser.add_argument(
+        "--adapter-layers", type=int, default=2, help="trainable layers on TabPFN"
     )
     parser.add_argument("--warm-from", help="CCAPFN checkpoint to initialise the body")
     parser.add_argument(
@@ -286,7 +297,7 @@ def runtime(args: argparse.Namespace) -> Runtime:
 class Run:
     """What a run carries from step to step, and across ``--resume``."""
 
-    model: JointPFN | MaskedPFN
+    model: JointPFN | MaskedPFN | TabJoint
     opt: torch.optim.AdamW
     scaler: torch.amp.GradScaler
     g: torch.Generator
@@ -316,7 +327,11 @@ def start(args: argparse.Namespace, rt: Runtime, resumed: dict | None) -> Run:
     """A fresh or warm-started run, or the one ``resumed`` holds."""
     torch.manual_seed(args.seed)
     warm = Path(args.warm_from) if args.warm_from else None
-    if args.head == "masked":
+    if args.body == "tabpfn":
+        model = TabJoint(
+            args.d, args.adapter_layers, args.heads, args.components, args.em_steps
+        )
+    elif args.head == "masked":
         model = MaskedPFN(args.d, args.layers, args.heads, warm)
     else:
         model = JointPFN(
@@ -344,7 +359,10 @@ def start(args: argparse.Namespace, rt: Runtime, resumed: dict | None) -> Run:
 
 
 def batch_loss(
-    model: JointPFN | MaskedPFN, tasks: Tasks, rt: Runtime, g: torch.Generator
+    model: JointPFN | MaskedPFN | TabJoint,
+    tasks: Tasks,
+    rt: Runtime,
+    g: torch.Generator,
 ) -> torch.Tensor:
     """Joint negative log-likelihood per cell, or the masked head's per hidden cell."""
     with torch.autocast(rt.device.type, dtype=rt.dtype, enabled=rt.amp):

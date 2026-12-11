@@ -24,22 +24,29 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
-from dataclasses import fields, replace
+from dataclasses import replace
 from pathlib import Path
 
 import copula
 import torch
-from joint import EDGE, Joint, JointPFN
+from joint import Joint, JointPFN
 from masked import Chained, MaskedPFN
 from prior import JOINT_KINDS, Tasks, sample
+from tabjoint import TabJoint
 
 VIEWS, WIDTHS, ROWS = 2, (4, 8), (32, 64, 128, 256)
 
 
-def load(path: Path) -> JointPFN | MaskedPFN:
+def load(path: Path) -> JointPFN | MaskedPFN | TabJoint:
     """A trained model from its checkpoint, in evaluation mode."""
     state = torch.load(path, map_location="cpu")
     a = state["args"]
+    if a.get("body") == "tabpfn":
+        tab = TabJoint(
+            a["d"], a["adapter_layers"], a["heads"], a["components"], a["em_steps"]
+        )
+        tab.load_state_dict(state["model"])
+        return tab.eval()
     if a.get("head") == "masked":
         masked = MaskedPFN(a["d"], a["layers"], a["heads"])
         masked.load_state_dict(state["model"])
@@ -73,40 +80,18 @@ def scores(
     return out
 
 
-def as_double(joint: Joint) -> Joint:
-    """The same joint with its floating-point parameters in float64."""
-    return Joint(
-        *(
-            v.double() if v.is_floating_point() else v
-            for v in (getattr(joint, f.name) for f in fields(joint))
-        )
-    )
-
-
 def consistency(joint: Joint, row: torch.Tensor, column: int) -> torch.Tensor:
     """|log of the numerical integral over one column - its closed form| (b,).
 
     The grid in that column covers warped values out to nine standard
-    deviations beyond every component, densely inside the warp's bins.
+    deviations beyond every component, densely where the warp changes.
     """
-    joint, row = as_double(joint), row.double()
-    edges = torch.tensor([-EDGE, EDGE], dtype=torch.float64)[None, :, None]
-    z, _ = joint.warp(joint.mean[:, None] + joint.std[:, None] * edges)
+    joint, row = joint.double(), row.double()
     sd = ((joint.loading**2).sum(-1) + joint.noise).sqrt()
     reach = float((joint.mu.abs() + 9 * sd).amax())
-    lo = -EDGE - (reach + z[:, 0, column]).clamp_min(0) / joint.slope[:, column, 0] - 1
-    hi = EDGE + (reach - z[:, 1, column]).clamp_min(0) / joint.slope[:, column, 1] + 1
-    u = torch.linspace(0, 1, 20000, dtype=torch.float64)
-    s = torch.cat(
-        [
-            lo[:, None] + (-EDGE - lo[:, None]) * u,
-            (-EDGE + 2 * EDGE * u).expand(lo.shape[0], -1),
-            EDGE + (hi[:, None] - EDGE) * u,
-        ],
-        1,
-    )
+    s = joint.marginal.grid(column, reach)
     x = row[:, None].repeat(1, s.shape[1], 1)
-    x[..., column] = joint.mean[:, column, None] + joint.std[:, column, None] * s
+    x[..., column] = s
     integral = torch.trapezoid(joint.log_prob(x).exp(), x[..., column], dim=1).log()
     shown = joint.columns[:, None].clone()
     shown[..., column] = False
@@ -115,7 +100,7 @@ def consistency(joint: Joint, row: torch.Tensor, column: int) -> torch.Tensor:
 
 @torch.no_grad()
 def evaluate(
-    models: dict[str, JointPFN | MaskedPFN],
+    models: dict[str, JointPFN | MaskedPFN | TabJoint],
     tasks: int,
     chunk: int,
     kinds: list[str],

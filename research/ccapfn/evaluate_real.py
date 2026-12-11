@@ -37,6 +37,7 @@ import torch
 from evaluate_joint import load, queries, scores
 from joint import JointPFN
 from masked import MaskedPFN
+from tabjoint import TabJoint
 
 SUITE = 353  # OpenML-CTR23
 API = "https://www.openml.org/api/v1/json"
@@ -142,12 +143,13 @@ def tasks(
 
 @torch.no_grad()
 def evaluate(
-    models: dict[str, JointPFN | MaskedPFN],
+    models: dict[str, JointPFN | MaskedPFN | TabJoint],
     tables: dict[str, np.ndarray],
     b: int,
     chunk: int,
     held: int = HELD_OUT,
     baselines: dict[str, Callable] | None = None,
+    device: torch.device = torch.device("cpu"),
 ) -> dict:
     """Mean log-likelihood per cell for every scorer, query, table, width and size.
 
@@ -171,9 +173,13 @@ def evaluate(
             masks = {k: v[i : i + chunk] for k, v in hidden.items()}
             fitted = copula.fit(part.context, part.observed.any(2), part.columns)
             found["copula"].append(scores(fitted, part, masks))
+            on = part.to(device)
+            on_masks = {k: v.to(device) for k, v in masks.items()}
             for label, model in models.items():
-                joint = model(part.context, part.observed, part.columns, VIEWS)
-                found[label].append(scores(joint, part, masks))
+                joint = model(on.context, on.observed, on.columns, VIEWS)
+                found[label].append(
+                    {k: v.cpu() for k, v in scores(joint, on, on_masks).items()}
+                )
             for label, scorer in baselines.items():
                 g = np.random.default_rng([*seed, i, sum(map(ord, label))])
                 found[label].append(scorer(part, width, g))
@@ -221,12 +227,15 @@ def main() -> None:
     parser.add_argument("--chunk", type=int, default=16)
     parser.add_argument("--cache", default="openml_cache")
     parser.add_argument("--out", default="eval_real")
+    parser.add_argument("--device", default="cpu", help="where the models run")
     parser.add_argument(
         "--held-out", type=int, default=HELD_OUT, help="held-out rows per task"
     )
     args = parser.parse_args()
+    device = torch.device(args.device)
     models = {
-        label: load(Path(path)) for label, path in (m.split("=", 1) for m in args.model)
+        label: load(Path(path)).to(device)
+        for label, path in (m.split("=", 1) for m in args.model)
     }
     tables = {}
     shard, shards = map(int, args.shard.split("/"))
@@ -240,7 +249,9 @@ def main() -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     baselines = {k: getattr(density_baselines, k) for k in args.baseline}
-    result = evaluate(models, tables, args.tasks, args.chunk, args.held_out, baselines)
+    result = evaluate(
+        models, tables, args.tasks, args.chunk, args.held_out, baselines, device
+    )
     (out / "evaluation.json").write_text(json.dumps(result, indent=1))
 
 
