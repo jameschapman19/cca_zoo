@@ -30,14 +30,17 @@ import itertools
 import math
 from dataclasses import dataclass, fields
 
+import scm
 import torch
+from warps import invert_warp, monotone_warp
 
 K_MAX = 4  # components the model gives
 REAL = 0.1  # a component at least this strong counts as real
 LINEAR, MONOTONE, FLOW = 0, 1, 2  # the nonlinearity a task gets
 KINDS = {"linear": LINEAR, "monotone": MONOTONE, "flow": FLOW}
+CAUSAL = 3  # a structural causal model table, for the joint heads only
+JOINT_KINDS = {**KINDS, "causal": CAUSAL}
 REFERENCE = 512  # rows that fix each task's standardising constants
-GRID = (-6.0, 6.0, 257)  # the monotone warp's knots
 
 
 @dataclass
@@ -50,10 +53,10 @@ class Tasks:
     columns: torch.Tensor  # (b, M*P) column exists
     strength: torch.Tensor  # (b, K_MAX) normalised eigenvalues, descending
     members: torch.Tensor  # (b, K_MAX, M) views sharing each component
-    kind: torch.Tensor  # (b,) LINEAR, MONOTONE or FLOW
+    kind: torch.Tensor  # (b,) LINEAR, MONOTONE, FLOW or CAUSAL
     linear_context: torch.Tensor  # the views before any nonlinearity
     linear_queries: torch.Tensor
-    density: Density | None = None  # exact density of rows, when asked for
+    density: Density | scm.SCM | None = None  # exact density of rows, if asked
 
     @property
     def views(self) -> int:
@@ -138,20 +141,10 @@ class Density:
         maps, valid = self.maps[v].to(x.dtype), self.valid[:, v, None]
         y = (x - maps.shift) / maps.scale
         logdet = -maps.scale.log().expand_as(y)
-        out = y * maps.width + maps.centre
-        start, stop, count = GRID
-        step = (stop - start) / (count - 1)
-        knots = maps.knots
-        left = torch.searchsorted(knots.contiguous(), out.mT.contiguous()) - 1
-        left = left.clamp(0, count - 2)
-        low, high = knots.gather(2, left), knots.gather(2, left + 1)
-        slope = (high - low) / step
-        unwarped = (start + left * step + (out.mT - low) / slope).mT
+        unwarped, unwarp_logdet = invert_warp(y, maps.knots, maps.centre, maps.width)
         monotone = (self.kind >= MONOTONE)[:, None, None]
         z = torch.where(monotone, unwarped, y)
-        logdet = logdet + torch.where(
-            monotone, maps.width.log() - slope.mT.log(), torch.zeros_like(y)
-        )
+        logdet = logdet + torch.where(monotone, unwarp_logdet, torch.zeros_like(y))
         flow = (self.kind == FLOW)[:, None, None]
         coupled = z * maps.spread
         for layer in reversed(range(maps.moved.shape[1])):
@@ -271,45 +264,6 @@ def _structured_mixing(valid: torch.Tensor, g: torch.Generator) -> torch.Tensor:
     return loadings.mT @ torch.diag_embed(variances.sqrt()) @ axes.mT
 
 
-def _monotone_warp(
-    z: torch.Tensor, g: torch.Generator, reference: int, features: int = 8
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """A random smooth increasing map per column, with no named family.
-
-    The map's log-slope is a random smooth function, a sum of random Fourier
-    features with a random length scale in [0.5, 4] and a random amplitude in
-    [0, 3] (0 is linear), so its shape can be convex, concave, sigmoidal or
-    stepped. The log-slope is squashed into [-3, 3], so slopes differ by at most
-    a factor of e^6 and the map stays invertible in float32. It is integrated on
-    a grid over [-6, 6], interpolated, extended linearly beyond the grid, and
-    standardised with the moments of the last ``reference`` rows.
-
-    Returns the warped rows, the map on its grid (b, P, knots), and the centre
-    and width it was standardised with (b, 1, P).
-    """
-    b, _, width = z.shape
-    start, stop, knots = GRID
-    grid = torch.linspace(start, stop, knots)
-    step = grid[1] - grid[0]
-    shape = (b, width, 1, features)
-    scale = torch.empty(shape).uniform_(math.log(0.5), math.log(4), generator=g)
-    frequency = torch.randn(shape, generator=g) / scale.exp()
-    phase = 2 * math.pi * torch.rand(shape, generator=g)
-    amplitude = 3 * torch.rand(b, width, 1, 1, generator=g)
-    weight = amplitude * torch.randn(shape, generator=g) * math.sqrt(2 / features)
-    log_slope = (weight * torch.cos(frequency * grid[:, None] + phase)).sum(-1)
-    slope = torch.exp(3 * torch.tanh(log_slope / 3))
-    area = torch.cumsum((slope[..., 1:] + slope[..., :-1]) / 2 * step, -1)
-    on_grid = torch.cat([torch.zeros(b, width, 1), area], -1)  # (b, P, knots)
-    position = (z.mT - grid[0]) / step
-    left = position.floor().clamp(0, knots - 2).long()
-    low, high = on_grid.gather(2, left), on_grid.gather(2, left + 1)
-    out = (low + (position - left) * (high - low)).mT
-    centre = out[:, -reference:].mean(1, keepdim=True)
-    spread = out[:, -reference:].std(1, keepdim=True)
-    return (out - centre) / spread, on_grid, centre, spread
-
-
 def _coupling(
     z: torch.Tensor, valid: torch.Tensor, g: torch.Generator, layers: int = 2
 ) -> tuple[torch.Tensor, ...]:
@@ -355,7 +309,7 @@ def _view(
     coupled, strength, moved, fixed, w1, c1, w2 = _coupling(z, valid, g)
     spread = coupled[:, -reference:].std(1, keepdim=True)
     z = torch.where((kind == FLOW)[:, None, None], coupled / spread, z)
-    warped, knots, centre, width_ = _monotone_warp(z, g, reference)
+    warped, knots, centre, width_ = monotone_warp(z, g, reference)
     z = torch.where((kind >= MONOTONE)[:, None, None], warped, z)
     scale = torch.exp(torch.empty(b, 1, width).uniform_(-1, 1, generator=g))
     shift = torch.randn(b, 1, width, generator=g) * 3
@@ -380,6 +334,8 @@ def sample(
     kind: int | None = None,
     missing: bool = True,
     density: bool = False,
+    causal: float = 0.0,
+    ancestral: bool = False,
 ) -> Tasks:
     """``b`` tasks padded to fixed shapes.
 
@@ -388,15 +344,71 @@ def sample(
 
     The actual context rows and view widths are drawn from the upper half of the
     bucket (2 to 4 for width 4, 16 to 32 rows for 32), or equal it if ``exact``.
-    ``kind=None`` draws each task's nonlinearity; ``missing`` lets some tasks
-    lose views in some context rows, at a rate up to 0.3. ``density`` attaches
-    the tasks' exact densities. The reference rows come from a generator of
-    their own, so ``g`` advances the same however many there are.
+    ``kind=None`` draws each task's nonlinearity, and takes a share ``causal`` of
+    the tasks from the structural causal model prior; ``kind=CAUSAL`` takes them
+    all from it. ``missing`` lets some tasks lose views in some context rows, at
+    a rate up to 0.3. ``density`` attaches the tasks' exact densities; for causal
+    tasks ``ancestral`` puts the first nodes in the first view, so that view
+    has an exact density too. The reference rows come from a generator of their
+    own, so ``g`` advances the same however many there are.
     """
+    args = (rows, width, views, queries, g, exact, missing, density)
+    if kind == CAUSAL:
+        return _causal(b, *args, ancestral)
+    if kind is None and causal > 0:
+        assert not density, "a batch mixing priors has no single density"
+        count = int((torch.rand(b, generator=g) < causal).sum())
+        if count == 0:
+            return _cca(b, *args, None)
+        if count == b:
+            return _causal(b, *args, ancestral)
+        return _concatenate(
+            [_cca(b - count, *args, None), _causal(count, *args, ancestral)]
+        )
+    return _cca(b, *args, kind)
+
+
+def _shapes(
+    b: int, rows: int, width: int, views: int, g: torch.Generator, exact: bool
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Context rows (b,) and view widths (b, views) in the bucket's upper half."""
     low_rows = rows if exact else (16 if rows <= 32 else rows // 2 + 1)
     low_width = width if exact else (2 if width <= 4 else width // 2 + 1)
     n = torch.randint(low_rows, rows + 1, (b,), generator=g)
-    widths = torch.randint(low_width, width + 1, (b, views), generator=g)
+    return n, torch.randint(low_width, width + 1, (b, views), generator=g)
+
+
+def _present(
+    n: torch.Tensor,
+    columns: torch.Tensor,
+    rows: int,
+    views: int,
+    g: torch.Generator,
+    missing: bool,
+) -> torch.Tensor:
+    """(b, rows, M*P) context cells present: real rows and columns, less lost views."""
+    b, width = n.shape[0], columns.shape[1] // views
+    some = torch.rand(b, 1, 1, generator=g) < 0.5
+    rate = torch.rand(b, 1, 1, generator=g) * 0.3 * some
+    lost = torch.rand(b, rows, views, generator=g) < rate * missing
+    present = (torch.arange(rows) < n[:, None])[..., None] & columns[:, None]
+    return present & ~lost.repeat_interleave(width, 2)
+
+
+def _cca(
+    b: int,
+    rows: int,
+    width: int,
+    views: int,
+    queries: int,
+    g: torch.Generator,
+    exact: bool,
+    missing: bool,
+    density: bool,
+    kind: int | None,
+) -> Tasks:
+    """Tasks from Gaussian factors shared across views, then the views' maps."""
+    n, widths = _shapes(b, rows, width, views, g, exact)
     loadings, strength, members = _factors(widths, g, width)
     kinds = (
         torch.randint(0, 3, (b,), generator=g)
@@ -424,11 +436,7 @@ def sample(
         maps.append(m)
     observed, linear = torch.cat(observed, 2), torch.cat(linear, 2)
     columns = torch.cat(valid, 1)
-    some = torch.rand(b, 1, 1, generator=g) < 0.5
-    rate = torch.rand(b, 1, 1, generator=g) * 0.3 * some
-    lost = torch.rand(b, rows, views, generator=g) < rate * missing
-    present = (torch.arange(rows) < n[:, None])[..., None] & columns[:, None]
-    present = present & ~lost.repeat_interleave(width, 2)
+    present = _present(n, columns, rows, views, g, missing)
     return Tasks(
         context=observed[:, :rows] * present,
         observed=present,
@@ -442,6 +450,55 @@ def sample(
         density=Density(loadings, torch.stack(valid, 1), kinds, maps)
         if density
         else None,
+    )
+
+
+def _causal(
+    b: int,
+    rows: int,
+    width: int,
+    views: int,
+    queries: int,
+    g: torch.Generator,
+    exact: bool,
+    missing: bool,
+    density: bool,
+    ancestral: bool,
+) -> Tasks:
+    """Tasks from random structural causal models (``scm``).
+
+    They have no canonical correlations or linear views, so those fields are
+    NaN and the CCA objectives cannot train on them by mistake.
+    """
+    n, widths = _shapes(b, rows, width, views, g, exact)
+    x, model = scm.draw(
+        widths, width, rows + queries, g, ancestral=ancestral, reference=REFERENCE
+    )
+    columns = (torch.arange(width) < widths[..., None]).reshape(b, views * width)
+    present = _present(n, columns, rows, views, g, missing)
+    return Tasks(
+        context=x[:, :rows] * present,
+        observed=present,
+        queries=x[:, rows:],
+        columns=columns,
+        strength=torch.full((b, K_MAX), torch.nan),
+        members=torch.zeros(b, K_MAX, views, dtype=torch.bool),
+        kind=torch.full((b,), CAUSAL),
+        linear_context=torch.full_like(x[:, :rows], torch.nan),
+        linear_queries=torch.full_like(x[:, rows:], torch.nan),
+        density=model if density else None,
+    )
+
+
+def _concatenate(parts: list[Tasks]) -> Tasks:
+    """Batches of the same shapes, without densities, one after another."""
+    return Tasks(
+        *(
+            None
+            if f.name == "density"
+            else torch.cat([getattr(t, f.name) for t in parts])
+            for f in fields(Tasks)
+        )
     )
 
 

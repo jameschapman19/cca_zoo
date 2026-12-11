@@ -31,7 +31,8 @@ from torch import nn
 BINS = 64
 EDGE = 4.0
 FLOOR = 1e-4
-NOISE = 1e-3  # least diagonal variance of a component, in warped units
+NOISE = 1e-4  # least diagonal variance of a component, in warped units: low
+# enough for near-deterministic columns, whose noise is 1-3% of their spread
 LOG2PI = math.log(2 * math.pi)
 WIDTH = 2 * EDGE / BINS
 

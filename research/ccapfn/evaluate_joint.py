@@ -31,7 +31,7 @@ import copula
 import torch
 from joint import EDGE, Joint, JointPFN
 from masked import Chained, MaskedPFN
-from prior import KINDS, Tasks, sample
+from prior import JOINT_KINDS, Tasks, sample
 
 VIEWS, WIDTHS, ROWS = 2, (4, 8), (32, 64, 128, 256)
 
@@ -129,7 +129,7 @@ def evaluate(
     for kind, width, rows in itertools.product(kinds, WIDTHS, ROWS):
         t = sample(
             tasks, rows, width, VIEWS, 256, g, exact=True,
-            kind=KINDS[kind], missing=False, density=True,
+            kind=JOINT_KINDS[kind], missing=False, density=True, ancestral=True,
         )  # fmt: skip
         t = replace(t, queries=t.queries[:, :held_out])
         hidden = queries(t, width)
@@ -192,7 +192,7 @@ def main() -> None:
     parser.add_argument("--tasks", type=int, default=128, help="tasks per cell")
     parser.add_argument("--chunk", type=int, default=16)
     parser.add_argument(
-        "--kinds", default=",".join(KINDS), help="task kinds to evaluate"
+        "--kinds", default=",".join(JOINT_KINDS), help="task kinds to evaluate"
     )
     parser.add_argument("--out", default="eval_joint")
     parser.add_argument("--device", default="cpu", help="where the models run")

@@ -39,7 +39,7 @@ import copula
 import torch
 from joint import JointPFN, warm_from_joint
 from masked import MaskedPFN
-from prior import KINDS, Tasks, sample
+from prior import JOINT_KINDS, KINDS, Tasks, sample
 from train import _update, optimiser, set_rate
 
 VIEWS = 2
@@ -83,14 +83,16 @@ def _copula(
     return torch.cat(joint), torch.cat(given)
 
 
-def checks(count: int = 32, chunk: int = 8) -> dict[str, Check]:
+def checks(
+    count: int = 32, chunk: int = 8, kinds: dict[str, int] = KINDS
+) -> dict[str, Check]:
     """``count`` tasks per kind, width and context size, with 256 held-out rows."""
     g = torch.Generator().manual_seed(2025)
     out = {}
-    for kind, width, rows in itertools.product(KINDS, CHECK_WIDTHS, CHECK_ROWS):
+    for kind, width, rows in itertools.product(kinds, CHECK_WIDTHS, CHECK_ROWS):
         t = sample(
             count, rows, width, VIEWS, 256, g, exact=True,
-            kind=KINDS[kind], missing=False, density=True,
+            kind=kinds[kind], missing=False, density=True, ancestral=True,
         )  # fmt: skip
         hidden = t.columns.clone()
         hidden[:, :width] = False
@@ -185,7 +187,13 @@ def arguments() -> argparse.ArgumentParser:
         "--warm-joint", help="joint checkpoint whose body and warp initialise the model"
     )
     parser.add_argument(
-        "--kind", choices=tuple(KINDS), help="train on this kind of task only"
+        "--kind", choices=tuple(JOINT_KINDS), help="train on this kind of task only"
+    )
+    parser.add_argument(
+        "--causal",
+        type=float,
+        default=0.0,
+        help="share of tasks from the structural causal model prior",
     )
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument(
@@ -351,8 +359,8 @@ def main() -> None:
     args = arguments().parse_args()
     resumed = torch.load(args.resume, map_location="cpu") if args.resume else None
     if resumed:
-        args = argparse.Namespace(
-            **{**resumed["args"], **{k: getattr(args, k) for k in OWN}}
+        args = argparse.Namespace(  # options newer than the run keep their defaults
+            **{**vars(args), **resumed["args"], **{k: getattr(args, k) for k in OWN}}
         )
     rt = runtime(args)
     print(json.dumps({"device": str(rt.device), "chips": rt.chips}), flush=True)
@@ -361,7 +369,8 @@ def main() -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     started = time.time()
-    sets = checks(args.checks)
+    causal = args.causal > 0 or args.kind == "causal"
+    sets = checks(args.checks, kinds=JOINT_KINDS if causal else KINDS)
     if not run.log:
         run.log.append(
             {
@@ -390,8 +399,11 @@ def main() -> None:
         rows, width = shapes[int(torch.multinomial(cells, 1, generator=run.g))]
         held = args.queries if args.head == "masked" else 0  # these pass the body too
         b = rt.chips * max(2, args.cells // ((rows + 1 + held) * VIEWS * width))
-        kind = KINDS[args.kind] if args.kind else None
-        tasks = rt.place(sample(b, rows, width, VIEWS, args.queries, run.g, kind=kind))
+        kind = JOINT_KINDS[args.kind] if args.kind else None
+        drawn = sample(
+            b, rows, width, VIEWS, args.queries, run.g, kind=kind, causal=args.causal
+        )
+        tasks = rt.place(drawn)
         loss = batch_loss(model, tasks, rt, run.g)
         _update(loss, model, opt, run.scaler)
         rt.sync()
