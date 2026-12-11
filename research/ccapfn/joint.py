@@ -154,6 +154,9 @@ def with_lattice(
     if isinstance(joint, Mixed):
         members = [with_lattice(m, context, observed, columns) for m in joint.members]
         return Mixed(members)
+    if isinstance(joint, Powered):  # discrete columns are never moved
+        seen = torch.where(observed, joint.map(context)[0], context)
+        return replace(joint, inner=with_lattice(joint.inner, seen, observed, columns))
     found = lattice(context, observed, columns).to(joint.mu.dtype)
     return replace(joint, lattice=found)
 
@@ -603,18 +606,163 @@ class Mixed:
         return drawn.gather(0, index)[0]
 
 
+POWERS = torch.linspace(0, 2, 9)  # Yeo-Johnson exponents: each maps R onto R
+
+
+def yeo_johnson(
+    s: torch.Tensor, power: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Yeo-Johnson map of s at exponent ``power`` in [0, 2], and its log slope."""
+    up = s >= 0
+    a, b = power, 2 - power
+    near_a, near_b = a.abs() < 1e-6, b.abs() < 1e-6
+    big = torch.log1p(s.abs())
+    plus = torch.where(near_a, big, torch.expm1(a * big) / torch.where(near_a, 1.0, a))
+    minus = torch.where(near_b, big, torch.expm1(b * big) / torch.where(near_b, 1.0, b))
+    value = torch.where(up, plus, -minus)
+    slope = torch.where(up, (a - 1) * big, (b - 1) * big)
+    return value, slope
+
+
+def yeo_johnson_inverse(t: torch.Tensor, power: torch.Tensor) -> torch.Tensor:
+    """The s whose Yeo-Johnson map at ``power`` is t."""
+    a, b = power, 2 - power
+    near_a, near_b = a.abs() < 1e-6, b.abs() < 1e-6
+    plus = torch.where(
+        near_a,
+        t.clamp_min(0),
+        torch.log1p(a * t.clamp_min(0)) / torch.where(near_a, 1.0, a),
+    )
+    minus = torch.where(
+        near_b,
+        (-t).clamp_min(0),
+        torch.log1p(b * (-t).clamp_min(0)) / torch.where(near_b, 1.0, b),
+    )
+    return torch.where(t >= 0, torch.expm1(plus), -torch.expm1(minus))
+
+
+@dataclass
+class Powered:
+    """A joint of rows after per-column power maps, read as a joint of the raw rows.
+
+    Each moved column is standardised by its context moments and passed through
+    the Yeo-Johnson map whose exponent best makes its context values normal.
+    Exponents stay in [0, 2], where the map takes the line onto the line, so
+    the raw density is the inner one at the mapped row times the maps' slopes,
+    and every marginal and conditional stays exact.
+    """
+
+    inner: Joint | Mixed
+    mean: torch.Tensor  # (b, c) context moments of each column
+    std: torch.Tensor
+    power: torch.Tensor  # (b, c) exponent of each column's map
+    moved: torch.Tensor  # (b, c) columns that are mapped
+
+    @staticmethod
+    def fit(
+        context: torch.Tensor, observed: torch.Tensor, columns: torch.Tensor
+    ) -> tuple[torch.Tensor, ...]:
+        """Each continuous column's moments and most normalising exponent (b, c)."""
+        seen = (observed & columns[:, None]).to(context.dtype)
+        count = seen.sum(1).clamp_min(2)
+        mean = (context * seen).sum(1) / count
+        std = ((((context - mean[:, None]) * seen) ** 2).sum(1) / (count - 1)).sqrt()
+        std = std.clamp_min(1e-6)
+        s = ((context - mean[:, None]) / std[:, None])[..., None]  # (b, n, c, 1)
+        powers = POWERS.to(context)
+        mapped, slope = yeo_johnson(s, powers)
+        w = seen[..., None]
+        centre = (mapped * w).sum(1) / count[..., None]
+        spread = (((mapped - centre[:, None]) ** 2) * w).sum(1) / count[..., None]
+        score = -0.5 * count[..., None] * spread.log() + (slope * w).sum(1)
+        power = powers[score.argmax(-1)]
+        moved = columns & ~lattice(context, observed, columns).discrete
+        return mean, std, power, moved
+
+    def map(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Mapped rows (b, m, c) and each cell's log slope, zero where not moved."""
+        s = (x - self.mean[:, None]) / self.std[:, None]
+        value, slope = yeo_johnson(s, self.power[:, None])
+        moved = self.moved[:, None]
+        log = slope - self.std[:, None].log()
+        return torch.where(moved, value, x), torch.where(moved, log, 0.0)
+
+    def unmap(self, t: torch.Tensor) -> torch.Tensor:
+        """Raw rows whose mapped values are t."""
+        s = yeo_johnson_inverse(t, self.power[:, None])
+        return torch.where(
+            self.moved[:, None], self.mean[:, None] + self.std[:, None] * s, t
+        )
+
+    @property
+    def columns(self) -> torch.Tensor:
+        """(b, c) column exists."""
+        return self.inner.columns
+
+    def __getitem__(self, index: slice) -> Powered:
+        """The joints of the tasks ``index`` picks."""
+        return Powered(
+            self.inner[index], self.mean[index], self.std[index],
+            self.power[index], self.moved[index],
+        )  # fmt: skip
+
+    def double(self) -> Powered:
+        """The same joint in float64."""
+        return Powered(
+            self.inner.double(), self.mean.double(), self.std.double(),
+            self.power.double(), self.moved,
+        )  # fmt: skip
+
+    def reach(self) -> float:
+        """The inner joint's reach, in scores."""
+        return self.inner.reach()
+
+    def grid(self, column: int, reach: float) -> torch.Tensor:
+        """The inner grid for ``column``, mapped back to raw values."""
+        inner = self.inner.grid(column, reach)
+        full = torch.zeros(*inner.shape, self.mean.shape[1], dtype=inner.dtype)
+        full[..., column] = inner
+        return self.unmap(full)[..., column]
+
+    def log_prob(
+        self, x: torch.Tensor, shown: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Log p (b, m) of the ``shown`` cells, through the maps' slopes."""
+        shown = (
+            self.columns[:, None] if shown is None else shown & self.columns[:, None]
+        )
+        t, log = self.map(x)
+        return self.inner.log_prob(t, shown) + (log * shown).sum(-1)
+
+    def conditional(self, x: torch.Tensor, hidden: torch.Tensor) -> torch.Tensor:
+        """Log p (b, m) of the ``hidden`` cells (b, 1 or m, c) given the rest."""
+        rest = self.columns[:, None] & ~hidden
+        return self.log_prob(x) - self.log_prob(x, rest)
+
+    def sample(
+        self, x: torch.Tensor, shown: torch.Tensor, g: torch.Generator
+    ) -> torch.Tensor:
+        """As :meth:`Joint.sample`, drawn in mapped values and mapped back."""
+        drawn = self.unmap(self.inner.sample(self.map(x)[0], shown, g))
+        return torch.where(shown, x, drawn)
+
+
 class Averaged(nn.Module):
     """A model whose joint is the mixture of ``members`` of its own joints.
 
     With ``shuffle``, each member sees each table's existing columns in its own
     random order, and its joint is put back in the table's order; otherwise
     members differ only by the model's own randomness (a CCAPFN body's column
-    ids), which keeps its views in place.
+    ids), which keeps its views in place. With ``powered``, every other member
+    sees its continuous columns through Yeo-Johnson maps (:class:`Powered`).
     """
 
-    def __init__(self, model: nn.Module, members: int, shuffle: bool) -> None:
+    def __init__(
+        self, model: nn.Module, members: int, shuffle: bool, powered: bool = False
+    ) -> None:
         super().__init__()
         self.model, self.members, self.shuffle = model, members, shuffle
+        self.powered = powered
 
     def forward(
         self,
@@ -624,18 +772,24 @@ class Averaged(nn.Module):
         views: int | None = None,
     ) -> Mixed:
         """The mixture of the members' joints of each table's rows."""
+        fitted = Powered.fit(context, observed, columns) if self.powered else None
         joints = []
-        for _ in range(self.members):
+        for member in range(self.members):
+            powered = fitted is not None and member % 2 == 1
+            seen = context
+            if powered:
+                maps = Powered(None, *fitted)
+                seen = torch.where(observed, maps.map(context)[0], context)
             if not self.shuffle:
-                joints.append(self.model(context, observed, columns, views))
-                continue
-            keys = torch.rand(columns.shape, device=columns.device)
-            order = keys.masked_fill(~columns, math.inf).argsort(1)
-            joint = self.model(
-                take(context, order, 2), take(observed, order, 2),
-                take(columns, order, 1), views,
-            )  # fmt: skip
-            joints.append(joint.reorder(order.argsort(1)))
+                joint = self.model(seen, observed, columns, views)
+            else:
+                keys = torch.rand(columns.shape, device=columns.device)
+                order = keys.masked_fill(~columns, math.inf).argsort(1)
+                joint = self.model(
+                    take(seen, order, 2), take(observed, order, 2),
+                    take(columns, order, 1), views,
+                ).reorder(order.argsort(1))  # fmt: skip
+            joints.append(Powered(joint, *fitted) if powered else joint)
         return Mixed(joints)
 
 

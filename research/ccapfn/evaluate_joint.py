@@ -41,9 +41,12 @@ def load(path: Path | str) -> JointPFN | MaskedPFN | TabJoint | Averaged:
     """A trained model from its checkpoint, in evaluation mode.
 
     ``path*E`` averages E joints: TabPFN-body members see the columns in their
-    own orders, CCAPFN-body members draw their own column ids.
+    own orders, CCAPFN-body members draw their own column ids. ``path*Ep``
+    also passes every other member's continuous columns through power maps.
     """
     path, _, members = str(path).partition("*")
+    powered = members.endswith("p")
+    members = members.removesuffix("p")
     state = torch.load(path, map_location="cpu")
     model = build(state["args"])
     model.load_state_dict(state["model"])
@@ -51,7 +54,7 @@ def load(path: Path | str) -> JointPFN | MaskedPFN | TabJoint | Averaged:
         return model.eval()
     assert not isinstance(model, MaskedPFN), "the masked head has no joint to average"
     shuffle = state["args"].get("body") == "tabpfn"
-    return Averaged(model, int(members), shuffle).eval()
+    return Averaged(model, int(members), shuffle, powered).eval()
 
 
 def build(a: dict) -> JointPFN | MaskedPFN | TabJoint:
