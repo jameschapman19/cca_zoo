@@ -13,7 +13,7 @@ ids and any whose rank correlation with an earlier kept column exceeds 0.999
 (an exact copy makes the true density singular), standardised. A task draws a
 random subset of those columns, splits it into two views (2 to 4 columns each
 for width 4, 5 to 8 for width 8, as in training), and draws random context and
-held-out rows.
+held-out rows: 256 per task, or the first ``--held-out`` of them.
 
 Run: python evaluate_real.py --model anchored=a/joint.pt --model ctrlK1=k/joint.pt
 """
@@ -106,13 +106,18 @@ def continuous(frame: pd.DataFrame, ignored: set[str]) -> np.ndarray:
 
 
 def tasks(
-    data: np.ndarray, width: int, rows: int, b: int, g: np.random.Generator
+    data: np.ndarray,
+    width: int,
+    rows: int,
+    b: int,
+    g: np.random.Generator,
+    held: int = HELD_OUT,
 ) -> Table:
-    """``b`` tasks of ``rows`` context rows and HELD_OUT held-out rows."""
+    """``b`` tasks of ``rows`` context rows and the first ``held`` held-out rows."""
     used = min(2 * width, data.shape[1])
     first = (used + 1) // 2
     context = np.zeros((b, rows, VIEWS * width))
-    held_out = np.zeros((b, HELD_OUT, VIEWS * width))
+    held_out = np.zeros((b, held, VIEWS * width))
     columns = np.zeros((b, VIEWS * width), bool)
     slots = np.r_[np.arange(first), width + np.arange(used - first)]
     for i in range(b):
@@ -120,7 +125,7 @@ def tasks(
         order = g.permutation(data.shape[0])[: rows + HELD_OUT]
         x = data[np.ix_(order, picked)]
         context[i][:, slots] = x[:rows]
-        held_out[i][:, slots] = x[rows:]
+        held_out[i][:, slots] = x[rows : rows + held]
         columns[i, slots] = True
     columns_t = torch.from_numpy(columns)
     return Table(
@@ -137,6 +142,7 @@ def evaluate(
     tables: dict[str, np.ndarray],
     b: int,
     chunk: int,
+    held: int = HELD_OUT,
 ) -> dict:
     """Mean log-likelihood per cell for every scorer, query, table, width and size.
 
@@ -149,7 +155,7 @@ def evaluate(
         if data.shape[1] < 2 * LOW[width]:
             continue
         seed = [sum(map(ord, name)), width, rows]
-        t = tasks(data, width, rows, b, np.random.default_rng(seed))
+        t = tasks(data, width, rows, b, np.random.default_rng(seed), held)
         hidden = queries(t, width)
         found = {k: [] for k in ("copula", *models)}
         for i in range(0, b, chunk):
@@ -193,6 +199,9 @@ def main() -> None:
     parser.add_argument("--chunk", type=int, default=16)
     parser.add_argument("--cache", default="openml_cache")
     parser.add_argument("--out", default="eval_real")
+    parser.add_argument(
+        "--held-out", type=int, default=HELD_OUT, help="held-out rows per task"
+    )
     args = parser.parse_args()
     models = {
         label: load(Path(path)) for label, path in (m.split("=", 1) for m in args.model)
@@ -206,7 +215,7 @@ def main() -> None:
     print(f"{len(tables)} tables:", {k: v.shape for k, v in tables.items()}, flush=True)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    result = evaluate(models, tables, args.tasks, args.chunk)
+    result = evaluate(models, tables, args.tasks, args.chunk, args.held_out)
     (out / "evaluation.json").write_text(json.dumps(result, indent=1))
 
 
