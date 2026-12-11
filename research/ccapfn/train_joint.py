@@ -175,10 +175,10 @@ def arguments() -> argparse.ArgumentParser:
     parser.add_argument("--rank", type=int, default=16)
     parser.add_argument(
         "--head",
-        choices=("columns", "anchored", "masked"),
+        choices=("columns", "anchored", "kernel", "masked"),
         default="columns",
-        help="column tokens write the mixture, it is anchored to context rows, or "
-        "the masked-head baseline",
+        help="column tokens write the mixture, it is anchored to context rows, "
+        "every context row is a kernel, or the masked-head baseline",
     )
     parser.add_argument(
         "--em-steps", type=int, default=2, help="EM refinements in the anchored head"
@@ -188,7 +188,7 @@ def arguments() -> argparse.ArgumentParser:
         choices=("ccapfn", "tabpfn"),
         default="ccapfn",
         help="our CCAPFN body, or TabPFN v2's frozen network with adapter layers "
-        "(anchored head only)",
+        "(anchored or kernel head)",
     )
     parser.add_argument(
         "--tune-tabpfn",
@@ -367,7 +367,7 @@ def start(args: argparse.Namespace, rt: Runtime, resumed: dict | None) -> Run:
     if args.body == "tabpfn":
         model = TabJoint(
             args.d, args.adapter_layers, args.heads, args.components, args.em_steps,
-            args.tune_tabpfn,
+            args.tune_tabpfn, args.head,
         )  # fmt: skip
     elif args.head == "masked":
         model = MaskedPFN(args.d, args.layers, args.heads, warm)

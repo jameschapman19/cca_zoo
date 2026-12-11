@@ -1,4 +1,4 @@
-"""TabPFN v2's frozen network under the anchored head: one consistent joint.
+"""TabPFN v2's frozen network under a consistent head: one exact joint.
 
 TabPFN v2 (Prior Labs; Apache 2.0 with an attribution requirement) runs
 unchanged in two batched passes, over the context rows only:
@@ -11,13 +11,14 @@ unchanged in two batched passes, over the context rows only:
    feature. The target's last-layer embedding in each context row is that
    cell's card, (b, n, c, EMBED).
 
-Trainable row-and-column attention layers turn the cards into the anchored
-head's row representations and, through a summary row, its column tokens.
+Trainable row-and-column attention layers turn the cards into the head's
+row representations and, through a summary row, its column tokens.
 With ``tune``, the cards come from a trainable copy of TabPFN instead, so its
 features can learn the joint structure its single-target pretraining never
 asked for, while the marginals stay with the frozen original.
-The head splits the context rows across K Gaussian components over the
-normal scores by regularised EM. Nothing here sees a query row's values, so
+The anchored head splits the context rows across K Gaussian components over
+the normal scores by regularised EM; the kernel head gives every context row
+its own component. Nothing here sees a query row's values, so
 every query, under any mask, is exact arithmetic on one joint density.
 """
 
@@ -27,7 +28,7 @@ import copy
 from functools import cache
 
 import torch
-from joint import AnchoredHead, Bars, Joint
+from joint import AnchoredHead, Bars, Joint, KernelHead
 from model import Layer, moments
 from torch import nn
 from torch.utils.checkpoint import checkpoint
@@ -110,7 +111,7 @@ def cell_cards(network: nn.Module, standard: torch.Tensor) -> torch.Tensor:
 
 
 class TabJoint(nn.Module):
-    """TabPFN v2's marginals and cards, adapter layers and the anchored head.
+    """TabPFN v2's marginals and cards, adapter layers and a joint head.
 
     The adapter and the head train. TabPFN stays frozen and out of the state
     dict, unless ``tune``: then a copy of it makes the cards, trains, and is
@@ -125,6 +126,7 @@ class TabJoint(nn.Module):
         components: int = 16,
         steps: int = 2,
         tune: bool = False,
+        head: str = "anchored",
     ) -> None:
         super().__init__()
         self.tune = tune
@@ -135,7 +137,11 @@ class TabJoint(nn.Module):
         self.summary = nn.Parameter(torch.randn(d) * 0.02)
         self.layers = nn.ModuleList(Layer(d, heads) for _ in range(layers))
         self.norm = nn.LayerNorm(d)
-        self.head = AnchoredHead(d, components, steps, warps=False)
+        heads_ = {
+            "anchored": lambda: AnchoredHead(d, components, steps, warps=False),
+            "kernel": lambda: KernelHead(d, warps=False),
+        }
+        self.head = heads_[head]()
 
     def forward(
         self,

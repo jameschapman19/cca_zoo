@@ -44,7 +44,7 @@ def load(path: Path) -> JointPFN | MaskedPFN | TabJoint:
     if a.get("body") == "tabpfn":
         tab = TabJoint(
             a["d"], a["adapter_layers"], a["heads"], a["components"], a["em_steps"],
-            a.get("tune_tabpfn", False),
+            a.get("tune_tabpfn", False), a.get("head", "anchored"),
         )  # fmt: skip
         tab.load_state_dict(state["model"])
         return tab.eval()

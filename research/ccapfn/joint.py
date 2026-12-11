@@ -6,10 +6,12 @@ never from a query row's values, so every query, under any mask, is an exact
 conditional of one joint: log p(x_M | x_O) = log p(x_O, x_M) - log p(x_O), each
 in closed form.
 
-Two heads give the mixture. JointHead has each column token write its column's
+Three heads give the mixture. JointHead has each column token write its column's
 entry of every component (low rank plus diagonal covariances). AnchoredHead
 splits the context rows softly across the components and takes each component
 as the regularised weighted moments of its rows, refined by exact EM steps.
+KernelHead gives every context row its own component, shaped by its
+neighbourhood: a learned kernel density whose conditionals are attention.
 
 The warp works on context-standardised values s = (x - mean) / std. Inside
 [-EDGE, EDGE] it is z = Phi^-1(F(s)) with F piecewise linear over BINS equal
@@ -284,10 +286,16 @@ class Joint:
         )
         centred = (z[:, :, None] - self.mu[:, None]) * on  # (b, m, K, c)
         chol = torch.linalg.cholesky(cov)
-        white = torch.linalg.solve_triangular(chol, centred[..., None], upper=False)
+        if shown.shape[1] == 1:  # one mask for every row: one solve per component
+            rhs = centred.permute(0, 2, 3, 1)[:, None]  # (b, 1, K, c, m)
+            white = torch.linalg.solve_triangular(chol, rhs, upper=False)
+            white = white[:, 0].permute(0, 3, 1, 2)  # (b, m, K, c)
+        else:
+            white = torch.linalg.solve_triangular(chol, centred[..., None], upper=False)
+            white = white[..., 0]
         logdet = 2 * torch.diagonal(chol, dim1=-2, dim2=-1).log().sum(-1)
         count = shown.sum(-1, keepdim=True).to(z.dtype)  # (b, ., 1)
-        gaussian = -0.5 * ((white[..., 0] ** 2).sum(-1) + logdet + LOG2PI * count)
+        gaussian = -0.5 * ((white**2).sum(-1) + logdet + LOG2PI * count)
         weights = torch.log_softmax(self.logit, -1)[:, None]
         return torch.logsumexp(weights + gaussian, -1) + (log * shown).sum(-1)
 
@@ -535,6 +543,127 @@ class AnchoredHead(nn.Module):
             return Joint(marginal, logit, centre * on[:, None], loading, noise)
 
 
+class KernelHead(nn.Module):
+    """One Gaussian per context row: manifold Parzen windows on normal scores.
+
+    Row i's kernel sits at its warped values, pulled towards the context's
+    overall centre by a shrinkage a in (0, 1); its covariance is the scatter
+    of row i's soft neighbourhood about it, shrunk towards the overall
+    covariance and scaled by a bandwidth (Vincent and Bengio 2003, with the
+    neighbourhoods, shrinkage and bandwidths read from the context, as in
+    Bengio, Larochelle and Vincent 2006). a = 0 with the overall covariance
+    is one Gaussian, the copula; a near 1 with small kernels is a kernel
+    density estimate. Neighbourhoods weigh distance on the scores against
+    learned attention between the rows' representations, and leave each row
+    out of its own. Every row with all cells observed is a kernel; row
+    weights are learned. The conditional of this joint given some cells is a
+    softmax over the context rows: attention whose denominator is the
+    marginal.
+    """
+
+    def __init__(self, d: int, warps: bool = True) -> None:
+        super().__init__()
+        if warps:
+            self.column = nn.Sequential(
+                nn.LayerNorm(d),
+                nn.Linear(d, 2 * d),
+                nn.GELU(),
+                nn.Linear(2 * d, BINS + 4),
+            )
+            _identity_warp(self.column[-1])
+        self.query = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d))
+        self.key = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d))
+        self.row = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 2))  # weight, bandwidth
+        # Per table: kappa (centre), tau0 (overall covariance) and tau (local
+        # covariance) strengths, the centre shrinkage a, the bandwidth and the
+        # reach of a neighbourhood in mean squared score per column.
+        self.prior = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 6))
+        with torch.no_grad():
+            for layer in (self.query[-1], self.key[-1], self.row[-1], self.prior[-1]):
+                layer.weight.mul_(0.01)
+            self.row[-1].bias.zero_()
+            positive = torch.tensor([1.0, 1.0, 4.0]).expm1().log()
+            shrink, bandwidth, reach = math.log(0.9 / 0.1), math.log(0.5), math.log(0.1)
+            self.prior[-1].bias.copy_(
+                torch.cat([positive, torch.tensor([shrink, bandwidth, reach])])
+            )
+
+    def forward(
+        self,
+        tokens: torch.Tensor,
+        rows: torch.Tensor,
+        context: torch.Tensor,
+        observed: torch.Tensor,
+        mean: torch.Tensor,
+        std: torch.Tensor,
+        columns: torch.Tensor,
+    ) -> Joint:
+        """A Joint from the context's column tokens and rows, as AnchoredHead's."""
+        with torch.autocast(tokens.device.type, enabled=False):
+            dtype = self.prior[-1].weight.dtype
+            mass, slope = _warp_parameters(self.column(tokens.to(dtype)))
+            marginal = Spline(mean.to(dtype), std.to(dtype), columns, mass, slope)
+            return self.fit(marginal, tokens, rows, context, observed)
+
+    def fit(
+        self,
+        marginal: Spline | Bars,
+        tokens: torch.Tensor,
+        rows: torch.Tensor,
+        context: torch.Tensor,
+        observed: torch.Tensor,
+    ) -> Joint:
+        """The Joint of the given marginals and one kernel per complete row."""
+        with torch.autocast(tokens.device.type, enabled=False):
+            dtype = self.prior[-1].weight.dtype
+            tokens, rows = tokens.to(dtype), rows.to(dtype)
+            columns = marginal.columns
+            b, n, c = context.shape
+            z = marginal(context)[0].to(dtype)
+            on = columns.to(dtype)
+            pooled = (tokens * on[..., None]).sum(1) / on.sum(1, keepdim=True)
+            raw = self.prior(pooled)
+            kappa, tau0, tau = (nn.functional.softplus(raw[:, :3]) + 0.01).split(1, -1)
+            shrink = torch.sigmoid(raw[:, 3:4])[..., None]  # (b, 1, 1)
+            bandwidth, reach = raw[:, 4:].exp().split(1, -1)
+            complete = (observed | ~columns[:, None]).all(-1) & observed.any(-1)
+            held = (observed & columns[:, None]).to(dtype)
+            row = (rows * held[..., None]).sum(2) / held.sum(2).clamp_min(1)[..., None]
+            square = on[:, None, :, None] * on[:, None, None, :]
+            outside = torch.diag_embed(1 - on)[:, None]
+            eye = torch.eye(c, dtype=dtype, device=z.device)
+            weight = complete[..., None].to(dtype)
+            _, centre, overall = _posterior(
+                weight, z, kappa, tau0, eye.expand(b, 1, c, c)
+            )
+            overall = overall * square + outside
+
+            gap = ((z[:, :, None] - z[:, None]) ** 2).sum(-1) / on.sum(1)[:, None, None]
+            attend = torch.einsum("bid,bjd->bij", self.query(row), self.key(row))
+            logits = attend / math.sqrt(rows.shape[-1]) - gap / (2 * reach[..., None])
+            alone = torch.eye(n, dtype=torch.bool, device=z.device)
+            near = torch.softmax(
+                logits.masked_fill(alone | ~complete[:, None], -math.inf), -1
+            )
+            first = near @ z  # (b, n, c)
+            second = (near @ (z[..., :, None] * z[..., None, :]).flatten(2)).view(
+                b, n, c, c
+            )
+            outer = z[..., :, None] * first[..., None, :]
+            scatter = second - outer - outer.mT + z[..., :, None] * z[..., None, :]
+            count = 1 / (near**2).sum(-1)[..., None, None]  # effective neighbours
+            strength = tau[..., None, None]  # (b, 1, 1, 1)
+            local = (count * scatter + strength * overall) / (count + strength)
+            weight_logit, spread = self.row(row).unbind(-1)
+            scale = (bandwidth * spread.exp())[..., None, None]
+            cov = scale * local * square + outside + NOISE * eye
+            middle = centre + shrink * (z - centre)
+            logit = weight_logit.masked_fill(~complete, -math.inf)
+            loading = torch.linalg.cholesky(cov) * on[:, None, :, None]
+            noise = torch.full_like(middle, JITTER)
+            return Joint(marginal, logit, middle * on[:, None], loading, noise)
+
+
 class JointPFN(nn.Module):
     """A CCAPFN body with the joint head in place of its CCA heads.
 
@@ -559,11 +688,12 @@ class JointPFN(nn.Module):
         if warm_from is not None:
             warm_start(self.body, warm_from)
         self.body.score = self.body.spectrum = self.body.members = None
-        self.head = (
-            JointHead(d, components, rank)
-            if head == "columns"
-            else AnchoredHead(d, components, steps)
-        )
+        heads = {
+            "columns": lambda: JointHead(d, components, rank),
+            "anchored": lambda: AnchoredHead(d, components, steps),
+            "kernel": lambda: KernelHead(d),
+        }
+        self.head = heads[head]()
 
     def forward(
         self,
