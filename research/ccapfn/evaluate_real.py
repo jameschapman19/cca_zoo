@@ -211,7 +211,10 @@ def main() -> None:
         "--model", action="append", default=[], help="LABEL=path/joint.pt"
     )
     parser.add_argument(
-        "--baseline", action="append", default=[], choices=("mixture", "tabpfn")
+        "--baseline",
+        action="append",
+        default=[],
+        choices=("mixture", "tabpfn", "tabpfn_copula", "tabpfn_kernel"),
     )
     parser.add_argument("--shard", default="0/1", help="i/n: every nth table from i")
     parser.add_argument("--tasks", type=int, default=32, help="tasks per cell")
