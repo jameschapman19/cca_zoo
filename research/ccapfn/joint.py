@@ -39,6 +39,7 @@ FLOOR = 1e-4
 NOISE = 1e-4  # least diagonal variance of a component, in warped units: low
 # enough for near-deterministic columns, whose noise is 1-3% of their spread
 LOG2PI = math.log(2 * math.pi)
+PER_ROW_LIMIT = 2**24  # covariance entries factorised at once when rows differ
 WIDTH = 2 * EDGE / BINS
 
 
@@ -279,6 +280,24 @@ class Joint:
             self.columns[:, None] if shown is None else shown & self.columns[:, None]
         )
         z, log = self.warp(x)
+        z = z.to(self.mu.dtype)
+        if shown.shape[1] == 1:
+            gaussian = self._gaussian(z, shown)
+        else:  # a factor per row and component: bound how many exist at once
+            b, m, c = z.shape
+            step = max(1, PER_ROW_LIMIT // (b * self.mu.shape[1] * c * c))
+            gaussian = torch.cat(
+                [
+                    self._gaussian(z[:, i : i + step], shown[:, i : i + step])
+                    for i in range(0, m, step)
+                ],
+                1,
+            )
+        weights = torch.log_softmax(self.logit, -1)[:, None]
+        return torch.logsumexp(weights + gaussian, -1) + (log * shown).sum(-1)
+
+    def _gaussian(self, z: torch.Tensor, shown: torch.Tensor) -> torch.Tensor:
+        """Log N (b, m, K) of each component at the ``shown`` cells of scores z."""
         on = shown[:, :, None].to(z.dtype)  # (b, ., 1, c)
         loading = self.loading[:, None] * on[..., None]
         cov = loading @ loading.mT + torch.diag_embed(
@@ -295,9 +314,7 @@ class Joint:
             white = white[..., 0]
         logdet = 2 * torch.diagonal(chol, dim1=-2, dim2=-1).log().sum(-1)
         count = shown.sum(-1, keepdim=True).to(z.dtype)  # (b, ., 1)
-        gaussian = -0.5 * ((white**2).sum(-1) + logdet + LOG2PI * count)
-        weights = torch.log_softmax(self.logit, -1)[:, None]
-        return torch.logsumexp(weights + gaussian, -1) + (log * shown).sum(-1)
+        return -0.5 * ((white**2).sum(-1) + logdet + LOG2PI * count)
 
     def conditional(self, x: torch.Tensor, hidden: torch.Tensor) -> torch.Tensor:
         """Log p (b, m) of the ``hidden`` cells (b, 1 or m, c) given the rest."""
