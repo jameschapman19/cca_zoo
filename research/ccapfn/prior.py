@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 
 import scm
 import torch
@@ -336,6 +336,7 @@ def sample(
     density: bool = False,
     causal: float = 0.0,
     ancestral: bool = False,
+    discrete: float = 0.0,
 ) -> Tasks:
     """``b`` tasks padded to fixed shapes.
 
@@ -349,10 +350,32 @@ def sample(
     all from it. ``missing`` lets some tasks lose views in some context rows,
     and some lose single cells, each at a rate up to 0.3. ``density`` attaches
     the tasks' exact densities; for causal tasks ``ancestral`` puts the first
-    nodes in the first view, so that view has an exact density too. The
-    reference rows come from a generator of their own, so ``g`` advances the
-    same however many there are.
+    nodes in the first view, so that view has an exact density too. A share
+    ``discrete`` of the tasks put some columns on a lattice, which leaves them
+    without a density. The reference rows come from a generator of their own,
+    so ``g`` advances the same however many there are.
     """
+    assert not (density and discrete), "rows on a lattice have no density"
+    shape = (rows, width, views, queries, g, exact)
+    tasks = _draw(b, *shape, kind, missing, density, causal, ancestral)
+    return _quantise(tasks, discrete, g) if discrete > 0 else tasks
+
+
+def _draw(
+    b: int,
+    rows: int,
+    width: int,
+    views: int,
+    queries: int,
+    g: torch.Generator,
+    exact: bool,
+    kind: int | None,
+    missing: bool,
+    density: bool,
+    causal: float,
+    ancestral: bool,
+) -> Tasks:
+    """The tasks of :func:`sample` before any are put on a lattice."""
     args = (rows, width, views, queries, g, exact, missing, density)
     if kind == CAUSAL:
         return _causal(b, *args, ancestral)
@@ -367,6 +390,33 @@ def sample(
             [_cca(b - count, *args, None), _causal(count, *args, ancestral)]
         )
     return _cca(b, *args, kind)
+
+
+def _quantise(t: Tasks, share: float, g: torch.Generator) -> Tasks:
+    """A share of the tasks with about half their columns on a lattice.
+
+    Each such column is rounded, at a random offset, to steps of 4 / L of
+    its context standard deviation, for L from 2 to 16 levels, in the
+    context and the queries alike: counts, ratings and rounded measurements,
+    whose rows tie.
+    """
+    b, _, c = t.context.shape
+    seen = t.observed & t.columns[:, None]
+    count = seen.sum(1).clamp_min(2)
+    mean = (t.context * seen).sum(1) / count
+    spread = (((t.context - mean[:, None]) * seen) ** 2).sum(1).div(count - 1).sqrt()
+    some = torch.rand(b, 1, generator=g) < share
+    chosen = some & (torch.rand(b, c, generator=g) < 0.5) & t.columns & (spread > 0)
+    step = 4 * spread / torch.randint(2, 17, (b, c), generator=g)
+    step = torch.where(chosen, step, 1.0)[:, None]
+    offset = (torch.rand(b, c, generator=g)[:, None]) * step
+
+    def snap(x: torch.Tensor) -> torch.Tensor:
+        rounded = ((x - offset) / step).round() * step + offset
+        return torch.where(chosen[:, None], rounded, x)
+
+    context = torch.where(t.observed, snap(t.context), t.context)
+    return replace(t, context=context, queries=snap(t.queries), density=None)
 
 
 def _shapes(

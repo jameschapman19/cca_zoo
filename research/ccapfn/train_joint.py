@@ -37,7 +37,7 @@ from pathlib import Path
 
 import copula
 import torch
-from joint import JointPFN, warm_from_joint
+from joint import JointPFN, warm_from_joint, with_lattice
 from masked import MaskedPFN
 from prior import JOINT_KINDS, KINDS, Tasks, sample
 from tabjoint import TabJoint
@@ -217,6 +217,12 @@ def arguments() -> argparse.ArgumentParser:
         type=float,
         default=0.0,
         help="share of tasks from the structural causal model prior",
+    )
+    parser.add_argument(
+        "--discrete",
+        type=float,
+        default=0.0,
+        help="share of tasks with some columns on a lattice, scored as probabilities",
     )
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument(
@@ -408,12 +414,20 @@ def batch_loss(
     tasks: Tasks,
     rt: Runtime,
     g: torch.Generator,
+    discrete: bool = False,
 ) -> torch.Tensor:
-    """Joint negative log-likelihood per cell, or the masked head's per hidden cell."""
+    """Joint negative log-likelihood per cell, or the masked head's per hidden cell.
+
+    With ``discrete``, columns the context shows on a lattice are scored as
+    probabilities of their levels rather than densities.
+    """
     with torch.autocast(rt.device.type, dtype=rt.dtype, enabled=rt.amp):
         fitted = model(tasks.context, tasks.observed, tasks.columns, VIEWS)
         if isinstance(model, MaskedPFN):
+            assert not discrete, "the masked head scores densities only"
             return fitted.loss(tasks.queries, g)
+    if discrete:
+        fitted = with_lattice(fitted, tasks.context, tasks.observed, tasks.columns)
     return -(fitted.log_prob(tasks.queries).mean(1) / tasks.columns.sum(1)).mean()
 
 
@@ -464,10 +478,11 @@ def main() -> None:
         b = rt.chips * max(2, args.cells // ((rows + 1 + held) * VIEWS * width))
         kind = JOINT_KINDS[args.kind] if args.kind else None
         drawn = sample(
-            b, rows, width, VIEWS, args.queries, run.g, kind=kind, causal=args.causal
-        )
+            b, rows, width, VIEWS, args.queries, run.g, kind=kind,
+            causal=args.causal, discrete=args.discrete,
+        )  # fmt: skip
         tasks = rt.place(drawn)
-        loss = batch_loss(model, tasks, rt, run.g)
+        loss = batch_loss(model, tasks, rt, run.g, args.discrete > 0)
         _update(loss, model, opt, run.scaler)
         rt.sync()
         run.step, run.minutes = step, minutes

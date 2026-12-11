@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 import torch
@@ -85,6 +85,54 @@ def warp(
 def _floats(obj: object, change: Callable[[torch.Tensor], torch.Tensor]) -> object:
     """A dataclass of tensors with ``change`` applied to every one of them."""
     return type(obj)(*(change(getattr(obj, f.name)) for f in fields(obj)))
+
+
+def lattice(
+    context: torch.Tensor, observed: torch.Tensor, columns: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Which columns are discrete (b, c), and their lattice steps (b, c).
+
+    A column is discrete when its observed context values repeat and sit on
+    a lattice, each a whole number of steps from the smallest, the step being
+    the smallest gap between distinct values. Continuous values almost never
+    tie, so a tie on a lattice marks values that were counted or rounded.
+    Both are read from the context alone, so every query of a table treats
+    the same columns as discrete.
+    """
+    seen = observed & columns[:, None]
+    count = seen.sum(1)
+    values = torch.where(seen, context, math.inf).sort(1)[0]
+    spread = torch.where(seen, context, 0.0).std(1).clamp_min(1e-12)
+    gaps = values.diff(dim=1)
+    distinct = gaps.isfinite() & (gaps > 1e-6 * spread[:, None])
+    step = torch.where(distinct, gaps, math.inf).amin(1)
+    ratio = (context - values[:, 0:1]) / step[:, None]
+    whole = ((ratio - ratio.round()).abs() < 1e-3) | ~seen
+    levels = distinct.sum(1) + 1
+    discrete = whole.all(1) & step.isfinite() & (levels < count)
+    return discrete, torch.where(discrete, step, 0.0)
+
+
+def with_lattice(
+    joint: Joint | Mixed,
+    context: torch.Tensor,
+    observed: torch.Tensor,
+    columns: torch.Tensor,
+) -> Joint | Mixed:
+    """``joint`` scoring the context's discrete columns as probabilities."""
+    if isinstance(joint, Mixed):
+        members = [with_lattice(m, context, observed, columns) for m in joint.members]
+        return Mixed(members)
+    discrete, step = lattice(context, observed, columns)
+    return replace(joint, discrete=discrete, step=step.to(joint.mu.dtype))
+
+
+def log_box(low: torch.Tensor, high: torch.Tensor) -> torch.Tensor:
+    """log(Phi(high) - Phi(low)) for low <= high, accurate in either tail."""
+    upper = low > 0  # both in the upper tail: use the mirror image
+    a, b = torch.where(upper, -high, low), torch.where(upper, -low, high)
+    top, bottom = torch.special.log_ndtr(b), torch.special.log_ndtr(a)
+    return top + torch.log(-torch.expm1((bottom - top).clamp(max=-1e-30)))
 
 
 def take(values: torch.Tensor, order: torch.Tensor, axis: int) -> torch.Tensor:
@@ -265,6 +313,8 @@ class Joint:
     mu: torch.Tensor  # (b, K, c)
     loading: torch.Tensor  # (b, K, c, r)
     noise: torch.Tensor  # (b, K, c) diagonal variances
+    discrete: torch.Tensor | None = None  # (b, c) columns on a lattice
+    step: torch.Tensor | None = None  # (b, c) their lattice steps
 
     @property
     def columns(self) -> torch.Tensor:
@@ -273,23 +323,31 @@ class Joint:
 
     def __getitem__(self, index: slice) -> Joint:
         """The joints of the tasks ``index`` picks."""
+        lattice = None if self.discrete is None else (
+            self.discrete[index], self.step[index]
+        )  # fmt: skip
         return Joint(
             self.marginal[index], self.logit[index], self.mu[index],
-            self.loading[index], self.noise[index],
+            self.loading[index], self.noise[index], *(lattice or ()),
         )  # fmt: skip
 
     def double(self) -> Joint:
         """The same joint with its floating-point parameters in float64."""
+        lattice = None if self.discrete is None else (self.discrete, self.step.double())
         return Joint(
             self.marginal.double(), self.logit.double(), self.mu.double(),
-            self.loading.double(), self.noise.double(),
+            self.loading.double(), self.noise.double(), *(lattice or ()),
         )  # fmt: skip
 
     def reorder(self, order: torch.Tensor) -> Joint:
         """The same joint with column i taken from column ``order[:, i]``."""
+        lattice = None if self.discrete is None else (
+            take(self.discrete, order, 1), take(self.step, order, 1)
+        )  # fmt: skip
         return Joint(
             self.marginal.reorder(order), self.logit, take(self.mu, order, 2),
             take(self.loading, order, 2), take(self.noise, order, 2),
+            *(lattice or ()),
         )  # fmt: skip
 
     def reach(self) -> float:
@@ -311,27 +369,50 @@ class Joint:
         """Log p (b, m) of the cells of rows x (b, m, c) that ``shown`` marks.
 
         ``shown`` is (b, 1, c) or (b, m, c) and defaults to every existing
-        column. Hidden cells are marginalised out exactly.
+        column. Hidden cells are marginalised out exactly. Continuous cells
+        contribute log densities; discrete cells log probabilities, each its
+        level's interval of scores under the component, in which discrete
+        columns are independent.
         """
         shown = (
             self.columns[:, None] if shown is None else shown & self.columns[:, None]
         )
         z, log = self.warp(x)
         z = z.to(self.mu.dtype)
-        if shown.shape[1] == 1:
-            gaussian = self._gaussian(z, shown)
-        else:  # a factor per row and component: bound how many exist at once
-            b, m, c = z.shape
-            step = max(1, PER_ROW_LIMIT // (b * self.mu.shape[1] * c * c))
-            gaussian = torch.cat(
-                [
-                    self._gaussian(z[:, i : i + step], shown[:, i : i + step])
-                    for i in range(0, m, step)
-                ],
-                1,
-            )
+        counted = None
+        if self.discrete is not None and bool(self.discrete.any()):
+            counted = shown & self.discrete[:, None]
+            shown = shown & ~self.discrete[:, None]
+            half = (self.step / 2)[:, None]
+            low = self.warp(x - half)[0].to(self.mu.dtype)
+            high = self.warp(x + half)[0].to(self.mu.dtype)
+        b, m, c = z.shape
+        rows = m if shown.shape[1] == 1 and counted is None else None
+        step = rows or max(1, PER_ROW_LIMIT // (b * self.mu.shape[1] * c * c))
+        parts = []
+        for i in range(0, m, step):
+            pick = slice(i, i + step)
+            mask = shown if shown.shape[1] == 1 else shown[:, pick]
+            part = self._gaussian(z[:, pick], mask)
+            if counted is not None:
+                kept = counted if counted.shape[1] == 1 else counted[:, pick]
+                part = part + self._cells(low[:, pick], high[:, pick], kept)
+            parts.append(part)
+        components = torch.cat(parts, 1)
         weights = torch.log_softmax(self.logit, -1)[:, None]
-        return torch.logsumexp(weights + gaussian, -1) + (log * shown).sum(-1)
+        return torch.logsumexp(weights + components, -1) + (log * shown).sum(-1)
+
+    def _cells(
+        self, low: torch.Tensor, high: torch.Tensor, counted: torch.Tensor
+    ) -> torch.Tensor:
+        """Log P (b, m, K) under each component of the ``counted`` discrete cells.
+
+        ``low`` and ``high`` (b, m, c) bound each cell's interval of scores.
+        """
+        sd = ((self.loading**2).sum(-1) + self.noise).sqrt()[:, None]  # (b, 1, K, c)
+        mu = self.mu[:, None]
+        mass = log_box((low[:, :, None] - mu) / sd, (high[:, :, None] - mu) / sd)
+        return torch.where(counted[:, :, None], mass, 0.0).sum(-1)
 
     def _gaussian(self, z: torch.Tensor, shown: torch.Tensor) -> torch.Tensor:
         """Log N (b, m, K) of each component at the ``shown`` cells of scores z."""
