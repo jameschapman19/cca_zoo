@@ -191,6 +191,11 @@ def arguments() -> argparse.ArgumentParser:
         "(anchored head only)",
     )
     parser.add_argument(
+        "--tune-tabpfn",
+        action="store_true",
+        help="train a copy of TabPFN for the cards, at --lr (TabPFN body only)",
+    )
+    parser.add_argument(
         "--adapter-layers", type=int, default=2, help="trainable layers on TabPFN"
     )
     parser.add_argument("--warm-from", help="CCAPFN checkpoint to initialise the body")
@@ -220,6 +225,13 @@ def arguments() -> argparse.ArgumentParser:
     parser.add_argument("--log-every", type=int, default=50)
     parser.add_argument("--validate-every", type=int, default=500)
     parser.add_argument("--save-every", type=int, default=500)
+    parser.add_argument(
+        "--keep",
+        type=float,
+        nargs="*",
+        default=[],
+        help="also save the model as joint_<M>min.pt once M minutes have passed",
+    )
     parser.add_argument(
         "--checks", type=int, default=32, help="validation tasks per key"
     )
@@ -305,12 +317,22 @@ class Run:
     minutes: float  # of training so far
     log: list[dict]
 
+    def snapshot(self, path: Path, args: argparse.Namespace) -> None:
+        """The model alone, as ``joint.pt`` holds it."""
+        state = {k: v.cpu() for k, v in self.model.state_dict().items()}
+        torch.save({"model": state, "args": vars(args), "step": self.step}, path)
+
+    def keep(self, out: Path, args: argparse.Namespace) -> None:
+        """Snapshot the model once at each of ``args.keep`` minutes."""
+        for mark in args.keep:
+            kept = out / f"joint_{mark:g}min.pt"
+            if self.minutes >= mark and not kept.exists():
+                self.snapshot(kept, args)
+
     def save(self, out: Path, args: argparse.Namespace) -> None:
         """The model to ``joint.pt``, everything to ``resume.pt``, and the log."""
+        self.snapshot(out / "joint.pt", args)
         state = {k: v.cpu() for k, v in self.model.state_dict().items()}
-        torch.save(
-            {"model": state, "args": vars(args), "step": self.step}, out / "joint.pt"
-        )
         cuda = torch.cuda.get_rng_state() if torch.cuda.is_available() else None
         resume = {
             "model": state, "args": vars(args), "step": self.step,
@@ -323,14 +345,30 @@ class Run:
         (out / "train_log.json").write_text(json.dumps(self.log))
 
 
+def entry(
+    step: int, shape: list[int], loss: torch.Tensor, minutes: float, rt: Runtime
+) -> dict:
+    """One training log line, with peak GPU memory on CUDA."""
+    line = {
+        "step": step,
+        "shape": shape,
+        "nll_per_cell": round(float(loss.detach()), 4),
+        "minutes": round(minutes, 2),
+    }
+    if rt.device.type == "cuda":
+        line["peak_gb"] = round(torch.cuda.max_memory_allocated() / 1e9, 2)
+    return line
+
+
 def start(args: argparse.Namespace, rt: Runtime, resumed: dict | None) -> Run:
     """A fresh or warm-started run, or the one ``resumed`` holds."""
     torch.manual_seed(args.seed)
     warm = Path(args.warm_from) if args.warm_from else None
     if args.body == "tabpfn":
         model = TabJoint(
-            args.d, args.adapter_layers, args.heads, args.components, args.em_steps
-        )
+            args.d, args.adapter_layers, args.heads, args.components, args.em_steps,
+            args.tune_tabpfn,
+        )  # fmt: skip
     elif args.head == "masked":
         model = MaskedPFN(args.d, args.layers, args.heads, warm)
     else:
@@ -429,19 +467,13 @@ def main() -> None:
         last = step == args.steps or minutes > args.minutes
         pause = session > args.session_minutes
         if step % args.log_every == 0 or last or pause:
-            run.log.append(
-                {
-                    "step": step,
-                    "shape": [rows, width, b],
-                    "nll_per_cell": round(float(loss.detach()), 4),
-                    "minutes": round(minutes, 2),
-                }
-            )
+            run.log.append(entry(step, [rows, width, b], loss, minutes, rt))
             if step % args.validate_every == 0 or last:
                 run.log[-1]["validation"] = validate(model, sets, rt)
             print(json.dumps(run.log[-1]), flush=True)
         if step % args.save_every == 0 or last or pause:
             run.save(out, args)
+        run.keep(out, args)
         if last or pause:
             break
 

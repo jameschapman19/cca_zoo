@@ -43,8 +43,9 @@ def load(path: Path) -> JointPFN | MaskedPFN | TabJoint:
     a = state["args"]
     if a.get("body") == "tabpfn":
         tab = TabJoint(
-            a["d"], a["adapter_layers"], a["heads"], a["components"], a["em_steps"]
-        )
+            a["d"], a["adapter_layers"], a["heads"], a["components"], a["em_steps"],
+            a.get("tune_tabpfn", False),
+        )  # fmt: skip
         tab.load_state_dict(state["model"])
         return tab.eval()
     if a.get("head") == "masked":
@@ -109,7 +110,9 @@ def evaluate(
 ) -> dict:
     """Per-cell means of every metric, and the worst consistency gap per model."""
     g = torch.Generator().manual_seed(2468)
-    joints = [name for name, model in models.items() if isinstance(model, JointPFN)]
+    joints = [
+        name for name, model in models.items() if not isinstance(model, MaskedPFN)
+    ]
     results, worst = {}, dict.fromkeys(joints, 0.0)
     for kind, width, rows in itertools.product(kinds, WIDTHS, ROWS):
         t = sample(

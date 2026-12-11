@@ -13,6 +13,9 @@ unchanged in two batched passes, over the context rows only:
 
 Trainable row-and-column attention layers turn the cards into the anchored
 head's row representations and, through a summary row, its column tokens.
+With ``tune``, the cards come from a trainable copy of TabPFN instead, so its
+features can learn the joint structure its single-target pretraining never
+asked for, while the marginals stay with the frozen original.
 The head splits the context rows across K Gaussian components over the
 normal scores by regularised EM. Nothing here sees a query row's values, so
 every query, under any mask, is exact arithmetic on one joint density.
@@ -20,15 +23,19 @@ every query, under any mask, is exact arithmetic on one joint density.
 
 from __future__ import annotations
 
+import copy
 from functools import cache
 
 import torch
 from joint import AnchoredHead, Bars, Joint
 from model import Layer, moments
 from torch import nn
+from torch.utils.checkpoint import checkpoint
 
 EMBED = 192  # TabPFN v2's embedding width
 PROBLEMS = 512  # TabPFN problems per pass, to bound its memory
+TRAINED_CELLS = 65_536  # rows x features per pass when gradients flow:
+# about 0.35 GB each at 256 rows and 16 columns in half precision, recomputed
 
 
 @cache
@@ -50,15 +57,25 @@ def tabpfn(device: torch.device) -> tuple[nn.Module, torch.Tensor]:
 def _passes(
     network: nn.Module, x: torch.Tensor, y: torch.Tensor, embeddings: bool
 ) -> torch.Tensor:
-    """TabPFN on problems x (R, P, f), y (n, P), PROBLEMS at a time.
+    """TabPFN on problems x (R, P, f), y (n, P), a bounded number at a time.
 
     Returns the test rows' logits (R - n, P, B) or the training rows' target
-    embeddings (n, P, EMBED).
+    embeddings (n, P, EMBED). When gradients flow, each pass keeps only its
+    inputs and output and is recomputed in the backward pass.
     """
-    parts = []
-    for xs, ys in zip(x.split(PROBLEMS, 1), y.split(PROBLEMS, 1), strict=True):
+
+    def run(xs: torch.Tensor, ys: torch.Tensor) -> torch.Tensor:
         out = network(xs, ys, only_return_standard_out=not embeddings)
-        parts.append(out["train_embeddings"] if embeddings else out)
+        return out["train_embeddings"] if embeddings else out
+
+    trained = torch.is_grad_enabled() and any(
+        p.requires_grad for p in network.parameters()
+    )
+    size = max(1, TRAINED_CELLS // (x.shape[0] * x.shape[2])) if trained else PROBLEMS
+    parts = [
+        checkpoint(run, xs, ys, use_reentrant=False) if trained else run(xs, ys)
+        for xs, ys in zip(x.split(size, 1), y.split(size, 1), strict=True)
+    ]
     return torch.cat(parts, 1)
 
 
@@ -95,7 +112,9 @@ def cell_cards(network: nn.Module, standard: torch.Tensor) -> torch.Tensor:
 class TabJoint(nn.Module):
     """TabPFN v2's marginals and cards, adapter layers and the anchored head.
 
-    Only the adapter and the head train; TabPFN stays out of the state dict.
+    The adapter and the head train. TabPFN stays frozen and out of the state
+    dict, unless ``tune``: then a copy of it makes the cards, trains, and is
+    saved; ``fresh_parameters`` leaves it out, so it can take its own rate.
     """
 
     def __init__(
@@ -105,8 +124,13 @@ class TabJoint(nn.Module):
         heads: int = 4,
         components: int = 16,
         steps: int = 2,
+        tune: bool = False,
     ) -> None:
         super().__init__()
+        self.tune = tune
+        if tune:
+            self.cards = copy.deepcopy(tabpfn(torch.device("cpu"))[0])
+            self.cards.requires_grad_(True)
         self.embed = nn.Sequential(nn.LayerNorm(EMBED), nn.Linear(EMBED, d))
         self.summary = nn.Parameter(torch.randn(d) * 0.02)
         self.layers = nn.ModuleList(Layer(d, heads) for _ in range(layers))
@@ -132,7 +156,10 @@ class TabJoint(nn.Module):
         standard = torch.where(columns[:, None], standard, 0.0).float()
         with torch.no_grad():
             logits = marginal_logits(network, standard)
-            cards = cell_cards(network, standard)
+            if not self.tune:
+                cards = cell_cards(network, standard)
+        if self.tune:
+            cards = cell_cards(self.cards, standard)
         h = self.embed(cards.float())
         h = torch.cat([h, self.summary.expand(b, 1, c, -1)], 1)
         rows = observed.any(2)
@@ -143,5 +170,17 @@ class TabJoint(nn.Module):
         return self.head.fit(marginal, h[:, -1], h[:, :-1], context, observed)
 
     def fresh_parameters(self) -> list[nn.Parameter]:
-        """Every trainable parameter: none comes from a warm start."""
-        return list(self.parameters())
+        """Every parameter but the tuned TabPFN copy's: none is pretrained."""
+        tuned = {id(p) for p in self.cards.parameters()} if self.tune else set()
+        return [p for p in self.parameters() if id(p) not in tuned]
+
+    def train(self, mode: bool = True) -> TabJoint:
+        """Set training mode, keeping the tuned TabPFN copy in inference mode.
+
+        TabPFN was pretrained and is used in inference mode; only its weights
+        change here.
+        """
+        super().train(mode)
+        if self.tune:
+            self.cards.eval()
+        return self

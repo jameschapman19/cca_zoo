@@ -19,8 +19,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 COLOURS = {
-    "tabjoint16": "#1B3F7A",
-    "tabjoint64": "#4F86D9",
+    "tabjoint_tuned": "#1B3F7A",
+    "tabjoint_frozen": "#4F86D9",
     "anchored10h": "#2F6DB5",
     "tabpfn_copula": "#2E8B57",
     "tabpfn_kernel": "#7B4FA0",
@@ -29,8 +29,8 @@ COLOURS = {
     "tabpfn_refit": "#7A3B0E",
 }
 NAMES = {
-    "tabjoint16": "TabPFN body + our head, K = 16",
-    "tabjoint64": "TabPFN body + our head, K = 64",
+    "tabjoint_tuned": "TabJoint, TabPFN fine-tuned",
+    "tabjoint_frozen": "TabJoint, TabPFN frozen",
     "anchored10h": "our anchored head (own body, 10 h)",
     "tabpfn_copula": "TabPFN marginals + copula",
     "tabpfn_kernel": "TabPFN marginals + kernel",
@@ -39,8 +39,8 @@ NAMES = {
     "tabpfn_refit": "chained TabPFN, refit per cell",
 }
 CONSISTENT = (
-    "tabjoint16",
-    "tabjoint64",
+    "tabjoint_tuned",
+    "tabjoint_frozen",
     "anchored10h",
     "tabpfn_copula",
     "tabpfn_kernel",
@@ -49,10 +49,11 @@ PAIRS = (
     ("tabpfn_refit", "tabpfn_nan"),
     ("tabpfn_refit", "anchored10h"),
     ("tabpfn_nan", "anchored10h"),
-    ("tabpfn_refit", "tabjoint16"),
-    ("tabpfn_nan_x2", "tabjoint16"),
-    ("tabpfn_refit", "tabjoint64"),
-    ("tabpfn_nan_x2", "tabjoint64"),
+    ("tabpfn_refit", "tabjoint_frozen"),
+    ("tabpfn_nan_x2", "tabjoint_frozen"),
+    ("tabpfn_refit", "tabjoint_tuned"),
+    ("tabpfn_nan_x2", "tabjoint_tuned"),
+    ("tabjoint_frozen", "tabjoint_tuned"),
 )
 PER_CELL = ("loglik", "se", "seconds", "fits", "gap", "tasks")
 
