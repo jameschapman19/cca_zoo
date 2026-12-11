@@ -5,7 +5,9 @@ stays frozen. On each of the two T4s it trains the adapter layers and the
 anchored head (tabjoint.py) on the CCA and causal priors, one run with up to
 16 components and one with up to 64, then scores the model on the 23 real
 tables (the same tasks as the baseline runs, so every score pairs with
-chained TabPFN's) and on the synthetic grid against the exact densities.
+chained TabPFN's), on the missing-pattern benchmark (paired with
+evaluate_missing's shards in the same way) and on the synthetic grid against
+the exact densities.
 """
 
 import os
@@ -24,6 +26,7 @@ CODE = (
     "prior.py", "scm.py", "warps.py", "model.py", "joint.py", "masked.py",
     "tabjoint.py", "copula.py", "baselines.py", "train.py", "train_joint.py",
     "density_baselines.py", "evaluate_joint.py", "evaluate_real.py",
+    "evaluate_missing.py",
 )  # fmt: skip
 TRAIN_MINUTES = "450"
 subprocess.run(
@@ -37,7 +40,7 @@ assert len(gpus) == 2, gpus
 
 
 def stage(components: str) -> list[list[str]]:
-    """Train, then score on real tables and on the synthetic grid."""
+    """Train, then score on real tables, missing patterns and the synthetic grid."""
     out = f"run_k{components}"
     model = f"--model=tabjoint{components}={out}/joint.pt"
     return [
@@ -51,6 +54,10 @@ def stage(components: str) -> list[list[str]]:
             "evaluate_real.py", model, "--device", "cuda", "--tasks", "16",
             "--chunk", "16", "--held-out", "64", "--cache", f"{out}/openml_cache",
             "--out", f"{out}/eval_real",
+        ],
+        [
+            "evaluate_missing.py", model, "--device", "cuda", "--cache",
+            f"{out}/openml_cache", "--out", f"{out}/eval_missing",
         ],
         [
             "evaluate_joint.py", model, "--device", "cuda", "--tasks", "64",
