@@ -83,4 +83,4 @@ gap is 0.08–0.09, of which the mixture ceiling attributes at least 0.010 to
 K = 4 itself (the K = 16 ceiling gain over K = 4 with unlimited rows).
 
 Reproduce: `python oracle_floor.py oracle_floor.json` (seconds on one thread),
-then `python plot_allkinds.py evaluation.json how_close.png oracle_floor.json`.
+then `python plot_allkinds.py evaluation.json how_close.png --floor oracle_floor.json`.
