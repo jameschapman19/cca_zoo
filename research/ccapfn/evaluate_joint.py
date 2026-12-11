@@ -60,6 +60,7 @@ def build(a: dict) -> JointPFN | MaskedPFN | TabJoint:
         return TabJoint(
             a["d"], a["adapter_layers"], a["heads"], a["components"], a["em_steps"],
             a.get("tune_tabpfn", False), a.get("head", "anchored"),
+            a.get("cards", "columns"),
         )  # fmt: skip
     if a.get("head") == "masked":
         return MaskedPFN(a["d"], a["layers"], a["heads"])

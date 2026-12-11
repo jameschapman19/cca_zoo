@@ -25,6 +25,7 @@ every query, under any mask, is exact arithmetic on one joint density.
 from __future__ import annotations
 
 import copy
+import math
 from functools import cache
 
 import torch
@@ -56,18 +57,29 @@ def tabpfn(device: torch.device) -> tuple[nn.Module, torch.Tensor]:
 
 
 def _passes(
-    network: nn.Module, x: torch.Tensor, y: torch.Tensor, embeddings: bool
+    network: nn.Module, x: torch.Tensor, y: torch.Tensor, out: str
 ) -> torch.Tensor:
     """TabPFN on problems x (R, P, f), y (n, P), a bounded number at a time.
 
-    Returns the test rows' logits (R - n, P, B) or the training rows' target
-    embeddings (n, P, EMBED). When gradients flow, each pass keeps only its
-    inputs and output and is recomputed in the backward pass.
+    ``out`` picks what comes back: the test rows' "logits" (R - n, P, B), the
+    training rows' "target" embeddings (n, P, EMBED), or their "features"
+    groups' embeddings from the last block (n, P, groups, EMBED). When gradients
+    flow, each pass keeps only its inputs and output and is recomputed in the
+    backward pass.
     """
 
     def run(xs: torch.Tensor, ys: torch.Tensor) -> torch.Tensor:
-        out = network(xs, ys, only_return_standard_out=not embeddings)
-        return out["train_embeddings"] if embeddings else out
+        if out == "logits":
+            return network(xs, ys, only_return_standard_out=True)
+        if out == "target":
+            return network(xs, ys, only_return_standard_out=False)["train_embeddings"]
+        last = []
+        hook = network.blocks[-1].register_forward_hook(
+            lambda _module, _inputs, output: last.append(output[0])
+        )
+        network(xs, ys, only_return_standard_out=False)
+        hook.remove()
+        return last[0][:, : ys.shape[0], :-1].transpose(0, 1)
 
     trained = torch.is_grad_enabled() and any(
         p.requires_grad for p in network.parameters()
@@ -91,7 +103,7 @@ def marginal_logits(network: nn.Module, standard: torch.Tensor) -> torch.Tensor:
     spread = torch.special.ndtri((order + 0.5) / n).to(standard)
     feature = torch.cat([spread, spread.new_zeros(1)])[:, None, None]
     y = standard.permute(1, 0, 2).reshape(n, b * c)
-    logits = _passes(network, feature.expand(n + 1, b * c, 1), y, embeddings=False)
+    logits = _passes(network, feature.expand(n + 1, b * c, 1), y, "logits")
     return logits[0].view(b, c, -1)
 
 
@@ -106,8 +118,24 @@ def cell_cards(network: nn.Module, standard: torch.Tensor) -> torch.Tensor:
     x = torch.where(alone[None, :, None], 0.0, standard[:, None])  # (b, c, n, c)
     x = x.reshape(b * c, n, c).transpose(0, 1)
     y = standard.permute(1, 0, 2).reshape(n, b * c)
-    cards = _passes(network, x, y, embeddings=True)
+    cards = _passes(network, x, y, "target")
     return cards.view(n, b, c, EMBED).transpose(0, 1)
+
+
+def table_cards(network: nn.Module, standard: torch.Tensor) -> torch.Tensor:
+    """Cards (b, n, c, EMBED) from one pass: each cell's feature embedding.
+
+    Every column gets a feature group of its own, beside a constant zero, and
+    the target is the context's leading principal component, scaled to unit
+    variance, so the network describes each cell against the table's main axis.
+    ``standard`` is as for ``cell_cards``.
+    """
+    b, n, c = standard.shape
+    u = torch.linalg.svd(standard.nan_to_num(0.0), full_matrices=False)[0]
+    y = (u[..., 0] * math.sqrt(n)).T  # (n, b)
+    x = torch.stack([standard, torch.zeros_like(standard)], -1).view(b, n, 2 * c)
+    cards = _passes(network, x.transpose(0, 1), y, "features")  # (n, b, c, EMBED)
+    return cards.transpose(0, 1)
 
 
 class TabJoint(nn.Module):
@@ -127,9 +155,11 @@ class TabJoint(nn.Module):
         steps: int = 2,
         tune: bool = False,
         head: str = "anchored",
+        cards: str = "columns",
     ) -> None:
         super().__init__()
         self.tune = tune
+        self.make_cards = {"columns": cell_cards, "table": table_cards}[cards]
         if tune:
             self.cards = copy.deepcopy(tabpfn(torch.device("cpu"))[0])
             self.cards.requires_grad_(True)
@@ -163,9 +193,9 @@ class TabJoint(nn.Module):
         with torch.no_grad():
             logits = marginal_logits(network, standard)
             if not self.tune:
-                cards = cell_cards(network, standard)
+                cards = self.make_cards(network, standard)
         if self.tune:
-            cards = cell_cards(self.cards, standard)
+            cards = self.make_cards(self.cards, standard)
         h = self.embed(cards.float())
         h = torch.cat([h, self.summary.expand(b, 1, c, -1)], 1)
         rows = observed.any(2)

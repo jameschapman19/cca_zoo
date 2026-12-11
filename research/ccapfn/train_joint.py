@@ -191,6 +191,13 @@ def arguments() -> argparse.ArgumentParser:
         "(anchored or kernel head)",
     )
     parser.add_argument(
+        "--cards",
+        choices=("columns", "table"),
+        default="columns",
+        help="TabPFN body: a pass per column with it as the target, or one pass "
+        "reading every column's feature embedding",
+    )
+    parser.add_argument(
         "--tune-tabpfn",
         action="store_true",
         help="train a copy of TabPFN for the cards, at --lr (TabPFN body only)",
@@ -367,7 +374,7 @@ def start(args: argparse.Namespace, rt: Runtime, resumed: dict | None) -> Run:
     if args.body == "tabpfn":
         model = TabJoint(
             args.d, args.adapter_layers, args.heads, args.components, args.em_steps,
-            args.tune_tabpfn, args.head,
+            args.tune_tabpfn, args.head, args.cards,
         )  # fmt: skip
     elif args.head == "masked":
         model = MaskedPFN(args.d, args.layers, args.heads, warm)
