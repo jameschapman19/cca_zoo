@@ -38,9 +38,22 @@ orders differ by 0.035 nats per cell on average (0.030 linear, 0.034 monotone,
 it closes most of the gap to the copula (from −0.013 to +0.046) but stays behind
 the anchored head (+0.097).
 
-The real-table comparison of these four checkpoints runs as a Kaggle CPU
-session (`kaggle_eval_real.py`), since the masked heads need a pass per column
-for each whole row.
+On the real tables (`real_evaluation.json`, a Kaggle CPU session running
+`kaggle_eval_real.py`: 23 CTR23 tables, 132 cells of table, width and context
+size, 64 tasks each) the ordering holds and widens. Mean leads over the copula,
+in nats per cell:
+
+| | whole rows | view 2 given view 1 | one column |
+|---|---|---|---|
+| anchored, 70 min | +0.124 | +0.163 | +0.112 |
+| anchored, 10 h | +0.133 | +0.177 | +0.130 |
+| masked, 70 min | −0.185 | −0.257 | −0.343 |
+| masked, 10 h | −0.085 | −0.124 | −0.188 |
+
+The ten-hour anchored head beats the ten-hour masked head by more than two
+standard errors in 109 of 132 cells on whole rows. Trained on the same tasks for
+the same time, the masked head falls behind the copula on real data and the
+anchored head stays well ahead.
 
 Reproduce (the K = 1 control's checkpoint is not in the repository; its column
 comes from the run logged in `../anchored_cpu_allkinds/train_log_control.json`):
