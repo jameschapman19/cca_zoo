@@ -87,6 +87,16 @@ def _floats(obj: object, change: Callable[[torch.Tensor], torch.Tensor]) -> obje
     return type(obj)(*(change(getattr(obj, f.name)) for f in fields(obj)))
 
 
+def take(values: torch.Tensor, order: torch.Tensor, axis: int) -> torch.Tensor:
+    """``values`` with its column axis ``axis`` reindexed by ``order`` (b, c)."""
+    shape = [order.shape[0]] + [1] * (values.dim() - 1)
+    shape[axis] = order.shape[1]
+    index = order.view(shape).expand(
+        *values.shape[:axis], -1, *values.shape[axis + 1 :]
+    )
+    return values.gather(axis, index)
+
+
 @dataclass
 class Spline:
     """Learned monotone warps of each column, as in the module docstring."""
@@ -104,6 +114,10 @@ class Spline:
     def __getitem__(self, index: slice) -> Spline:
         """The warps of the tasks ``index`` picks."""
         return _floats(self, lambda v: v[index])
+
+    def reorder(self, order: torch.Tensor) -> Spline:
+        """The warps with column i taken from column ``order[:, i]``."""
+        return _floats(self, lambda v: take(v, order, 1))
 
     def double(self) -> Spline:
         """The same warps in float64."""
@@ -203,6 +217,13 @@ class Bars:
             self.logits[index], self.borders,
         )  # fmt: skip
 
+    def reorder(self, order: torch.Tensor) -> Bars:
+        """The marginals with column i taken from column ``order[:, i]``."""
+        return Bars(
+            take(self.mean, order, 1), take(self.std, order, 1),
+            take(self.columns, order, 1), take(self.logits, order, 1), self.borders,
+        )  # fmt: skip
+
     def double(self) -> Bars:
         """The same marginals; they are evaluated in float64 already."""
         return Bars(
@@ -264,6 +285,22 @@ class Joint:
             self.loading.double(), self.noise.double(),
         )  # fmt: skip
 
+    def reorder(self, order: torch.Tensor) -> Joint:
+        """The same joint with column i taken from column ``order[:, i]``."""
+        return Joint(
+            self.marginal.reorder(order), self.logit, take(self.mu, order, 2),
+            take(self.loading, order, 2), take(self.noise, order, 2),
+        )  # fmt: skip
+
+    def reach(self) -> float:
+        """Nine standard deviations beyond every component's centre, in scores."""
+        sd = ((self.loading**2).sum(-1) + self.noise).sqrt()
+        return float((self.mu.abs() + 9 * sd).amax())
+
+    def grid(self, column: int, reach: float) -> torch.Tensor:
+        """Values x (b, G) of ``column`` reaching scores +-``reach``."""
+        return self.marginal.grid(column, reach)
+
     def warp(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Warped rows z (b, m, c) and log dz/dx (b, m, c), both zero when padded."""
         return self.marginal(x)
@@ -320,6 +357,86 @@ class Joint:
         """Log p (b, m) of the ``hidden`` cells (b, 1 or m, c) given the rest."""
         rest = self.columns[:, None] & ~hidden
         return self.log_prob(x) - self.log_prob(x, rest)
+
+
+@dataclass
+class Mixed:
+    """The equal mixture of several joints of the same rows: itself one joint.
+
+    Its density is the average of the members' densities, so every marginal
+    and conditional is still exact, whatever warps the members use.
+    """
+
+    members: list[Joint]
+
+    @property
+    def columns(self) -> torch.Tensor:
+        """(b, c) column exists."""
+        return self.members[0].columns
+
+    def __getitem__(self, index: slice) -> Mixed:
+        """The joints of the tasks ``index`` picks."""
+        return Mixed([m[index] for m in self.members])
+
+    def double(self) -> Mixed:
+        """The same mixture in float64."""
+        return Mixed([m.double() for m in self.members])
+
+    def reach(self) -> float:
+        """The widest member's reach, in scores."""
+        return max(m.reach() for m in self.members)
+
+    def grid(self, column: int, reach: float) -> torch.Tensor:
+        """Every member's grid for ``column``, merged and sorted."""
+        return torch.cat([m.grid(column, reach) for m in self.members], 1).sort(1)[0]
+
+    def log_prob(
+        self, x: torch.Tensor, shown: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Log p (b, m) of the ``shown`` cells: the log of the members' mean."""
+        each = torch.stack([m.log_prob(x, shown) for m in self.members])
+        return torch.logsumexp(each, 0) - math.log(len(self.members))
+
+    def conditional(self, x: torch.Tensor, hidden: torch.Tensor) -> torch.Tensor:
+        """Log p (b, m) of the ``hidden`` cells (b, 1 or m, c) given the rest."""
+        rest = self.columns[:, None] & ~hidden
+        return self.log_prob(x) - self.log_prob(x, rest)
+
+
+class Averaged(nn.Module):
+    """A model whose joint is the mixture of ``members`` of its own joints.
+
+    With ``shuffle``, each member sees each table's existing columns in its own
+    random order, and its joint is put back in the table's order; otherwise
+    members differ only by the model's own randomness (a CCAPFN body's column
+    ids), which keeps its views in place.
+    """
+
+    def __init__(self, model: nn.Module, members: int, shuffle: bool) -> None:
+        super().__init__()
+        self.model, self.members, self.shuffle = model, members, shuffle
+
+    def forward(
+        self,
+        context: torch.Tensor,
+        observed: torch.Tensor,
+        columns: torch.Tensor,
+        views: int | None = None,
+    ) -> Mixed:
+        """The mixture of the members' joints of each table's rows."""
+        joints = []
+        for _ in range(self.members):
+            if not self.shuffle:
+                joints.append(self.model(context, observed, columns, views))
+                continue
+            keys = torch.rand(columns.shape, device=columns.device)
+            order = keys.masked_fill(~columns, math.inf).argsort(1)
+            joint = self.model(
+                take(context, order, 2), take(observed, order, 2),
+                take(columns, order, 1), views,
+            )  # fmt: skip
+            joints.append(joint.reorder(order.argsort(1)))
+        return Mixed(joints)
 
 
 def _identity_warp(last: nn.Linear) -> None:

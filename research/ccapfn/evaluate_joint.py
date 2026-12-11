@@ -29,7 +29,7 @@ from pathlib import Path
 
 import copula
 import torch
-from joint import Joint, JointPFN
+from joint import Averaged, Joint, JointPFN
 from masked import Chained, MaskedPFN
 from prior import JOINT_KINDS, Tasks, sample
 from tabjoint import TabJoint
@@ -37,27 +37,36 @@ from tabjoint import TabJoint
 VIEWS, WIDTHS, ROWS = 2, (4, 8), (32, 64, 128, 256)
 
 
-def load(path: Path) -> JointPFN | MaskedPFN | TabJoint:
-    """A trained model from its checkpoint, in evaluation mode."""
+def load(path: Path | str) -> JointPFN | MaskedPFN | TabJoint | Averaged:
+    """A trained model from its checkpoint, in evaluation mode.
+
+    ``path*E`` averages E joints: TabPFN-body members see the columns in their
+    own orders, CCAPFN-body members draw their own column ids.
+    """
+    path, _, members = str(path).partition("*")
     state = torch.load(path, map_location="cpu")
-    a = state["args"]
+    model = build(state["args"])
+    model.load_state_dict(state["model"])
+    if not members:
+        return model.eval()
+    assert not isinstance(model, MaskedPFN), "the masked head has no joint to average"
+    shuffle = state["args"].get("body") == "tabpfn"
+    return Averaged(model, int(members), shuffle).eval()
+
+
+def build(a: dict) -> JointPFN | MaskedPFN | TabJoint:
+    """An untrained model with a checkpoint's architecture arguments ``a``."""
     if a.get("body") == "tabpfn":
-        tab = TabJoint(
+        return TabJoint(
             a["d"], a["adapter_layers"], a["heads"], a["components"], a["em_steps"],
             a.get("tune_tabpfn", False), a.get("head", "anchored"),
         )  # fmt: skip
-        tab.load_state_dict(state["model"])
-        return tab.eval()
     if a.get("head") == "masked":
-        masked = MaskedPFN(a["d"], a["layers"], a["heads"])
-        masked.load_state_dict(state["model"])
-        return masked.eval()
-    model = JointPFN(
+        return MaskedPFN(a["d"], a["layers"], a["heads"])
+    return JointPFN(
         a["d"], a["layers"], a["heads"], a["components"], a["rank"],
         head=a.get("head", "columns"), steps=a.get("em_steps", 2),
     )  # fmt: skip
-    model.load_state_dict(state["model"])
-    return model.eval()
 
 
 def queries(t: Tasks, width: int) -> dict[str, torch.Tensor]:
@@ -88,9 +97,7 @@ def consistency(joint: Joint, row: torch.Tensor, column: int) -> torch.Tensor:
     deviations beyond every component, densely where the warp changes.
     """
     joint, row = joint.double(), row.double()
-    sd = ((joint.loading**2).sum(-1) + joint.noise).sqrt()
-    reach = float((joint.mu.abs() + 9 * sd).amax())
-    s = joint.marginal.grid(column, reach)
+    s = joint.grid(column, joint.reach())
     x = row[:, None].repeat(1, s.shape[1], 1)
     x[..., column] = s
     integral = torch.trapezoid(joint.log_prob(x).exp(), x[..., column], dim=1).log()
