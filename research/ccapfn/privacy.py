@@ -87,6 +87,8 @@ def evaluate(
             mean = context.mean(1, keepdim=True)
             centred = (context - mean) * exists
             cov = centred.mT @ centred / (n - 1) + torch.diag_embed(1 - columns.float())
+            ridge = 1e-6 * cov.diagonal(0, 1, 2).mean(1)  # tied columns are singular
+            cov = cov + ridge[:, None, None] * torch.eye(cov.shape[-1])
             white = torch.randn(context.shape, generator=noise)
             draws["gaussian"] = (mean + white @ torch.linalg.cholesky(cov).mT) * exists
             for label, model in models.items():
