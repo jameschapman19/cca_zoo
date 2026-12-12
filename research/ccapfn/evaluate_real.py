@@ -142,7 +142,7 @@ def tasks(
     slots = np.r_[np.arange(first), width + np.arange(used - first)]
     for i in range(b):
         picked = g.permutation(data.shape[1])[:used]
-        order = g.permutation(data.shape[0])[: rows + HELD_OUT]
+        order = g.permutation(data.shape[0])[: rows + max(held, HELD_OUT)]
         x = data[np.ix_(order, picked)]
         context[i][:, slots] = x[:rows]
         held_out[i][:, slots] = x[rows : rows + held]

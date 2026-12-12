@@ -23,8 +23,9 @@ Each chain runs in random orders per row, the same for both: ``--orders`` for
 nan, whose extra orders cost no extra fits, and ``--refit-orders`` for refit,
 whose every order costs another sum of |M| fits. With two, the mean absolute
 difference of the two answers per missing cell is the
-order gap (exactly zero for a joint), and the log of their average, itself a
-proper density, is scored as a two-order ensemble ("x2"). Every scorer's
+order gap (exactly zero for a joint), and the log of the average over the
+first K orders, itself a proper density, is scored as a K-order ensemble
+("xK", K = 2, 4, 8). Every scorer's
 wall-clock seconds and TabPFN fits per task are recorded, so accuracy can be
 set against compute.
 
@@ -51,6 +52,7 @@ from joint import JointPFN
 from tabjoint import TabJoint
 
 WIDTHS, ROWS, HELD_OUT = (4,), (64, 256), 16
+ENSEMBLES = (2, 4, 8)  # chained orders averaged into one density
 Chained = Callable[[np.ndarray, np.ndarray, np.ndarray, list], tuple[np.ndarray, int]]
 
 
@@ -180,6 +182,18 @@ def per_cell(loglik: torch.Tensor, missing: torch.Tensor) -> torch.Tensor:
 
 
 @torch.no_grad()
+def orders(
+    label: str, loglik: torch.Tensor, missing: torch.Tensor
+) -> dict[str, torch.Tensor]:
+    """Per-cell scores (b,) of a chain's first order and of its K-order ensembles."""
+    found = {label: per_cell(loglik[0], missing)}
+    for k in ENSEMBLES:
+        if k <= len(loglik):
+            mean = torch.logsumexp(loglik[:k], 0) - np.log(k)
+            found[f"{label}_x{k}"] = per_cell(mean, missing)
+    return found
+
+
 def evaluate(
     models: dict[str, JointPFN | TabJoint],
     tables: dict[str, np.ndarray],
@@ -224,11 +238,8 @@ def evaluate(
             seconds[label] = (time.perf_counter() - start) / b
             fits[label] = n / b
             if loglik.dim() == 3:  # chained: (orders, b, m)
-                found[label] = per_cell(loglik[0], missing)
+                found.update(orders(label, loglik, missing))
                 if len(loglik) > 1:
-                    found[f"{label}_x{len(loglik)}"] = per_cell(
-                        torch.logsumexp(loglik, 0) - np.log(len(loglik)), missing
-                    )
                     rows_gap = (loglik[0] - loglik[1]).abs() / missing.sum(-1)
                     gaps[label] = rows_gap.mean(-1)
             else:

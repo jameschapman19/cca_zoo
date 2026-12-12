@@ -3,7 +3,7 @@
 Every held-out row misses its own random set of cells (1 to c−1 of its c
 columns) and is scored on the density of its missing cells given its observed
 ones. The 23 OpenML-CTR23 tables, 8 tasks per table at 64 and at 256 context
-rows, 64 held-out rows per task. Leads are over the Gaussian copula, in nats
+rows, 16 held-out rows per task. Leads are over the Gaussian copula, in nats
 per missing cell, averaged over tables; seconds are per task on a Kaggle CPU.
 Three shards, merged cell by cell; the copula's per-task scores agree across
 them, which checks the pairing.
