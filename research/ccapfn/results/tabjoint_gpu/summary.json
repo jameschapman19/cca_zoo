@@ -1,0 +1,557 @@
+{
+ "real": {
+  "median": {
+   "TabJoint, 4-member ensemble": {
+    "joint": 0.0739,
+    "given": 0.1081,
+    "single": 0.1507
+   },
+   "TabJoint, one pass": {
+    "joint": 0.0736,
+    "given": 0.1096,
+    "single": 0.1503
+   },
+   "TabJoint at 60 min": {
+    "joint": 0.1357,
+    "given": 0.2265,
+    "single": 0.3021
+   },
+   "TabJoint at 180 min": {
+    "joint": 0.0726,
+    "given": 0.1185,
+    "single": 0.1302
+   },
+   "causal-prior head, 20 h CPU": {
+    "joint": 0.1242,
+    "given": 0.1973,
+    "single": 0.2248
+   },
+   "anchored head, 10 h CPU": {
+    "joint": 0.1384,
+    "given": 0.1967,
+    "single": 0.1926
+   },
+   "TabPFN marginals + copula": {
+    "joint": 0.2274,
+    "given": 0.3554,
+    "single": 0.5005
+   },
+   "TabPFN marginals + kernel": {
+    "joint": 0.21,
+    "given": 0.3069,
+    "single": 0.4196
+   },
+   "Gaussian copula": {
+    "joint": 0.2744,
+    "given": 0.3808,
+    "single": 0.5249
+   }
+  },
+  "tables": {
+   "TabJoint, 4-member ensemble": {
+    "Moneyball": 0.0154,
+    "QSAR_fish_toxicity": 0.0085,
+    "abalone": 0.0479,
+    "california_housing": 0.124,
+    "cpu_activity": 0.0534,
+    "diamonds": 0.306,
+    "fifa": 0.0739,
+    "forest_fires": 0.3297,
+    "geographical_origin_of_music": 0.0151,
+    "grid_stability": 0.1381,
+    "kin8nm": 0.013,
+    "kings_county": 0.1767,
+    "miami_housing": 0.4671,
+    "naval_propulsion_plant": 0.3483,
+    "physiochemical_protein": 0.1893,
+    "pumadyn32nh": 0.0161,
+    "red_wine": 0.0124,
+    "sarcos": 0.1057,
+    "space_ga": 0.0664,
+    "superconductivity": 0.3029,
+    "video_transcoding": 1.0025,
+    "wave_energy": 0.0306,
+    "white_wine": 0.0245
+   },
+   "TabJoint, one pass": {
+    "Moneyball": 0.0158,
+    "QSAR_fish_toxicity": 0.0081,
+    "abalone": 0.0538,
+    "california_housing": 0.1459,
+    "cpu_activity": 0.0651,
+    "diamonds": 0.3129,
+    "fifa": 0.0736,
+    "forest_fires": 0.3356,
+    "geographical_origin_of_music": 0.0221,
+    "grid_stability": 0.1376,
+    "kin8nm": 0.0127,
+    "kings_county": 0.1889,
+    "miami_housing": 0.4751,
+    "naval_propulsion_plant": 0.4373,
+    "physiochemical_protein": 0.2151,
+    "pumadyn32nh": 0.0156,
+    "red_wine": 0.0124,
+    "sarcos": 0.1098,
+    "space_ga": 0.0682,
+    "superconductivity": 0.3246,
+    "video_transcoding": 1.1312,
+    "wave_energy": 0.0343,
+    "white_wine": 0.0245
+   },
+   "TabJoint at 60 min": {
+    "Moneyball": 0.0642,
+    "QSAR_fish_toxicity": 0.0125,
+    "abalone": 0.1357,
+    "california_housing": 0.1753,
+    "cpu_activity": 0.0865,
+    "diamonds": 0.3733,
+    "fifa": 0.1326,
+    "forest_fires": 0.3726,
+    "geographical_origin_of_music": 0.0247,
+    "grid_stability": 0.1416,
+    "kin8nm": 0.0151,
+    "kings_county": 0.1868,
+    "miami_housing": 0.6197,
+    "naval_propulsion_plant": 0.5506,
+    "physiochemical_protein": 0.2542,
+    "pumadyn32nh": 0.0273,
+    "red_wine": 0.01,
+    "sarcos": 0.1325,
+    "space_ga": 0.1472,
+    "superconductivity": 0.3692,
+    "video_transcoding": 1.2263,
+    "wave_energy": 0.0347,
+    "white_wine": 0.0332
+   },
+   "TabJoint at 180 min": {
+    "Moneyball": 0.0076,
+    "QSAR_fish_toxicity": 0.0147,
+    "abalone": 0.0587,
+    "california_housing": 0.1455,
+    "cpu_activity": 0.0688,
+    "diamonds": 0.3416,
+    "fifa": 0.0715,
+    "forest_fires": 0.3731,
+    "geographical_origin_of_music": 0.0221,
+    "grid_stability": 0.1415,
+    "kin8nm": 0.0122,
+    "kings_county": 0.1919,
+    "miami_housing": 0.5242,
+    "naval_propulsion_plant": 0.4819,
+    "physiochemical_protein": 0.222,
+    "pumadyn32nh": 0.0176,
+    "red_wine": 0.0194,
+    "sarcos": 0.1275,
+    "space_ga": 0.0726,
+    "superconductivity": 0.3407,
+    "video_transcoding": 1.2335,
+    "wave_energy": 0.035,
+    "white_wine": 0.0287
+   },
+   "causal-prior head, 20 h CPU": {
+    "Moneyball": 0.0067,
+    "QSAR_fish_toxicity": 0.0234,
+    "abalone": 0.0891,
+    "california_housing": 0.1942,
+    "cpu_activity": 0.1149,
+    "diamonds": 0.3437,
+    "fifa": 0.0486,
+    "forest_fires": 0.4331,
+    "geographical_origin_of_music": 0.0247,
+    "grid_stability": 0.1463,
+    "kin8nm": 0.0503,
+    "kings_county": 0.2251,
+    "miami_housing": 0.7642,
+    "naval_propulsion_plant": 1.1921,
+    "physiochemical_protein": 0.2729,
+    "pumadyn32nh": 0.0746,
+    "red_wine": 0.0226,
+    "sarcos": 0.2647,
+    "space_ga": 0.1242,
+    "superconductivity": 0.5141,
+    "video_transcoding": 1.6179,
+    "wave_energy": 0.092,
+    "white_wine": 0.023
+   },
+   "anchored head, 10 h CPU": {
+    "Moneyball": -0.007,
+    "QSAR_fish_toxicity": 0.0426,
+    "abalone": 0.1147,
+    "california_housing": 0.163,
+    "cpu_activity": 0.1384,
+    "diamonds": 0.4777,
+    "fifa": 0.0808,
+    "forest_fires": 0.5029,
+    "geographical_origin_of_music": 0.0243,
+    "grid_stability": 0.1518,
+    "kin8nm": 0.0351,
+    "kings_county": 0.2326,
+    "miami_housing": 1.0454,
+    "naval_propulsion_plant": 1.8534,
+    "physiochemical_protein": 0.2833,
+    "pumadyn32nh": 0.0436,
+    "red_wine": 0.0219,
+    "sarcos": 0.3054,
+    "space_ga": 0.1268,
+    "superconductivity": 0.6598,
+    "video_transcoding": 1.6883,
+    "wave_energy": 0.0756,
+    "white_wine": 0.0424
+   },
+   "TabPFN marginals + copula": {
+    "Moneyball": 0.0121,
+    "QSAR_fish_toxicity": 0.0564,
+    "abalone": 0.2961,
+    "california_housing": 0.2554,
+    "cpu_activity": 0.1062,
+    "diamonds": 1.0881,
+    "fifa": 0.106,
+    "forest_fires": 0.509,
+    "geographical_origin_of_music": 0.0373,
+    "grid_stability": 0.1503,
+    "kin8nm": 0.0122,
+    "kings_county": 0.2447,
+    "miami_housing": 1.0911,
+    "naval_propulsion_plant": 1.9178,
+    "physiochemical_protein": 0.4007,
+    "pumadyn32nh": -0.002,
+    "red_wine": 0.0439,
+    "sarcos": 0.3372,
+    "space_ga": 0.2274,
+    "superconductivity": 0.6596,
+    "video_transcoding": 1.7352,
+    "wave_energy": 0.0345,
+    "white_wine": 0.0713
+   },
+   "TabPFN marginals + kernel": {
+    "Moneyball": 0.044,
+    "QSAR_fish_toxicity": 0.0359,
+    "abalone": 0.21,
+    "california_housing": 0.2132,
+    "cpu_activity": 0.0952,
+    "diamonds": 1.871,
+    "fifa": 0.1242,
+    "forest_fires": 0.4169,
+    "geographical_origin_of_music": 0.0794,
+    "grid_stability": 0.2123,
+    "kin8nm": 0.0704,
+    "kings_county": 0.2164,
+    "miami_housing": 0.8927,
+    "naval_propulsion_plant": 1.4236,
+    "physiochemical_protein": 0.3524,
+    "pumadyn32nh": 0.0957,
+    "red_wine": 0.0567,
+    "sarcos": 0.2367,
+    "space_ga": 0.1424,
+    "superconductivity": 0.5736,
+    "video_transcoding": 1.3636,
+    "wave_energy": 0.0779,
+    "white_wine": 0.0783
+   },
+   "Gaussian copula": {
+    "Moneyball": 0.0074,
+    "QSAR_fish_toxicity": 0.0599,
+    "abalone": 0.2744,
+    "california_housing": 0.3199,
+    "cpu_activity": 0.4617,
+    "diamonds": 0.9622,
+    "fifa": 0.0933,
+    "forest_fires": 0.5603,
+    "geographical_origin_of_music": 0.084,
+    "grid_stability": 0.1761,
+    "kin8nm": 0.0747,
+    "kings_county": 0.5108,
+    "miami_housing": 1.0936,
+    "naval_propulsion_plant": 1.9406,
+    "physiochemical_protein": 0.4021,
+    "pumadyn32nh": 0.073,
+    "red_wine": 0.0841,
+    "sarcos": 0.3485,
+    "space_ga": 0.1606,
+    "superconductivity": 0.8089,
+    "video_transcoding": 2.1844,
+    "wave_energy": 0.1664,
+    "white_wine": 0.0919
+   }
+  },
+  "within 0.05": 9,
+  "ahead of chained TabPFN": 0,
+  "by context rows": {
+   "32": 0.0673,
+   "64": 0.0792,
+   "128": 0.0704,
+   "256": 0.081
+  },
+  "share of the dependence gap closed": {
+   "tables": {
+    "QSAR_fish_toxicity": 0.849,
+    "abalone": 0.838,
+    "california_housing": 0.514,
+    "cpu_activity": 0.497,
+    "diamonds": 0.719,
+    "fifa": 0.303,
+    "forest_fires": 0.352,
+    "grid_stability": 0.081,
+    "kings_county": 0.278,
+    "miami_housing": 0.572,
+    "naval_propulsion_plant": 0.818,
+    "physiochemical_protein": 0.528,
+    "sarcos": 0.687,
+    "space_ga": 0.708,
+    "superconductivity": 0.541,
+    "video_transcoding": 0.422,
+    "white_wine": 0.656
+   },
+   "median": 0.541
+  }
+ },
+ "missing": {
+  "64": {
+   "TabPFN, unknowns as NaN": {
+    "median lead": -0.246,
+    "tables TabJoint wins": 19,
+    "tables": 23,
+    "TabPFN fits per task": 8.0
+   },
+   "TabPFN, NaN, 2 orders": {
+    "median lead": -0.1778,
+    "tables TabJoint wins": 17,
+    "tables": 23,
+    "TabPFN fits per task": 8.0
+   },
+   "TabPFN refitted per cell": {
+    "median lead": 0.1233,
+    "tables TabJoint wins": 1,
+    "tables": 23,
+    "TabPFN fits per task": 60.75
+   },
+   "TabPFN marginals + copula": {
+    "median lead": -0.0684,
+    "tables TabJoint wins": 21,
+    "tables": 23,
+    "TabPFN fits per task": 8.0
+   },
+   "TabPFN marginals + kernel": {
+    "median lead": -0.0783,
+    "tables TabJoint wins": 22,
+    "tables": 23,
+    "TabPFN fits per task": 8.0
+   },
+   "anchored head, 10 h CPU": {
+    "median lead": -0.0656,
+    "tables TabJoint wins": 21,
+    "tables": 23,
+    "TabPFN fits per task": 0.0
+   }
+  },
+  "256": {
+   "TabPFN, unknowns as NaN": {
+    "median lead": -0.2927,
+    "tables TabJoint wins": 19,
+    "tables": 23,
+    "TabPFN fits per task": 8.0
+   },
+   "TabPFN, NaN, 2 orders": {
+    "median lead": -0.2492,
+    "tables TabJoint wins": 19,
+    "tables": 23,
+    "TabPFN fits per task": 8.0
+   },
+   "TabPFN refitted per cell": {
+    "median lead": 0.1169,
+    "tables TabJoint wins": 2,
+    "tables": 23,
+    "TabPFN fits per task": 61.125
+   },
+   "TabPFN marginals + copula": {
+    "median lead": -0.0998,
+    "tables TabJoint wins": 22,
+    "tables": 23,
+    "TabPFN fits per task": 8.0
+   },
+   "TabPFN marginals + kernel": {
+    "median lead": -0.0858,
+    "tables TabJoint wins": 22,
+    "tables": 23,
+    "TabPFN fits per task": 8.0
+   },
+   "anchored head, 10 h CPU": {
+    "median lead": -0.1338,
+    "tables TabJoint wins": 23,
+    "tables": 23,
+    "TabPFN fits per task": 0.0
+   }
+  }
+ },
+ "discrete": {
+  "TabJoint": {
+   "joint": 0.1621,
+   "given": 0.2675,
+   "single": 0.3179,
+   "tables": 30
+  },
+  "causal-prior head, 20 h CPU": {
+   "joint": 0.296,
+   "given": 0.4322,
+   "single": 0.4776,
+   "tables": 30
+  }
+ },
+ "synthetic": {
+  "linear": 0.05,
+  "monotone": 0.096,
+  "flow": 0.1549,
+  "causal": 1.1575,
+  "grid mean": 0.3646,
+  "consistency gap": 0.0006564873376646574
+ },
+ "copying": {
+  "64": {
+   "fresh rows": {
+    "closer": 0.496,
+    "copies": 0.072
+   },
+   "context + noise": {
+    "closer": 0.962,
+    "copies": 0.0
+   },
+   "gaussian": {
+    "closer": 0.539,
+    "copies": 0.0
+   },
+   "tabjoint_tuned_single": {
+    "closer": 0.603,
+    "copies": 0.021
+   }
+  },
+  "256": {
+   "fresh rows": {
+    "closer": 0.495,
+    "copies": 0.212
+   },
+   "context + noise": {
+    "closer": 0.931,
+    "copies": 0.0
+   },
+   "gaussian": {
+    "closer": 0.511,
+    "copies": 0.0
+   },
+   "tabjoint_tuned_single": {
+    "closer": 0.582,
+    "copies": 0.109
+   }
+  }
+ },
+ "training": {
+  "tuned": {
+   "step": [
+    1000,
+    2000,
+    3000,
+    4000,
+    5000,
+    6000,
+    7000,
+    8000,
+    9000,
+    10000,
+    11000,
+    12000,
+    13000,
+    14000,
+    15000,
+    16000,
+    17000,
+    18000,
+    18666
+   ],
+   "minutes": [
+    23.1,
+    45.8,
+    69.3,
+    92.4,
+    115.0,
+    138.2,
+    160.7,
+    183.0,
+    204.8,
+    226.1,
+    247.8,
+    270.2,
+    291.9,
+    314.3,
+    336.6,
+    359.3,
+    382.2,
+    404.9,
+    420.0
+   ],
+   "excess": [
+    0.39,
+    0.3789,
+    0.3776,
+    0.3732,
+    0.3729,
+    0.369,
+    0.368,
+    0.3676,
+    0.3662,
+    0.3648,
+    0.3644,
+    0.3642,
+    0.3635,
+    0.3634,
+    0.3627,
+    0.3626,
+    0.3624,
+    0.3622,
+    0.3622
+   ]
+  },
+  "frozen": {
+   "step": [
+    1000,
+    2000,
+    3000,
+    4000,
+    5000,
+    6000,
+    7000,
+    8000,
+    9000,
+    10000,
+    11000,
+    12000
+   ],
+   "minutes": [
+    10.5,
+    21.1,
+    32.0,
+    42.8,
+    53.2,
+    64.0,
+    74.6,
+    85.4,
+    96.0,
+    106.6,
+    117.1,
+    128.0
+   ],
+   "excess": [
+    0.4034,
+    0.3978,
+    0.4172,
+    0.3998,
+    0.3901,
+    0.3974,
+    0.3896,
+    0.3918,
+    0.3831,
+    0.3934,
+    0.39,
+    0.3799
+   ]
+  }
+ }
+}
