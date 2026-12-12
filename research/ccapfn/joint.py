@@ -1203,18 +1203,19 @@ class KernelHead(nn.Module):
             )
             centre, overall = centre[:, None], overall[:, None] * square + outside
 
-            gap = ((z[:, :, None] - z[:, None]) ** 2).sum(-1) / on.sum(1)[:, None, None]
+            apart = z[:, None] - z[:, :, None]  # (b, i, j, c): row j's less row i's
+            gap = (apart**2).sum(-1) / on.sum(1)[:, None, None]
             attend = torch.einsum("bid,bjd->bij", self.query(row), self.key(row))
             logits = attend / math.sqrt(rows.shape[-1]) - gap / (2 * reach[..., None])
             alone = torch.eye(n, dtype=torch.bool, device=z.device)
             near = torch.softmax(
                 logits.masked_fill(alone | ~alive[:, None], -math.inf), -1
             )
-            first = near @ z  # (b, n, c)
-            moments = z[..., :, None] * z[..., None, :] + extra  # E[z z^T] per row
-            second = (near @ moments.flatten(2)).view(b, n, c, c)
-            outer = z[..., :, None] * first[..., None, :]
-            scatter = second - outer - outer.mT + z[..., :, None] * z[..., None, :]
+            # Spread of the neighbours about row i, as a weighted sum of outer
+            # products: positive semidefinite in floating point, where expanding it
+            # into second moments cancels and goes indefinite along sharp relations.
+            scatter = torch.einsum("bij,bijc,bijd->bicd", near, apart, apart)
+            scatter = scatter + (near @ extra.flatten(2)).view(b, n, c, c)
             count = 1 / (near**2).sum(-1)[..., None, None]  # effective neighbours
             strength = tau[..., None, None]  # (b, 1, 1, 1)
             local = (count * scatter + strength * overall) / (count + strength)

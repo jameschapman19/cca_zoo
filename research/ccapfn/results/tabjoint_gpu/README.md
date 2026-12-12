@@ -110,6 +110,17 @@ contains duplicate rows; elsewhere TabJoint's copies are at most 0.021.
 ## The frozen arm's crash
 
 `torch.linalg.cholesky` rejected a kernel covariance at validation step 13,000 ("the
-leading minor of order 8 is not positive-definite"). The fine-tuned arm never hit it.
-The cause and the fix are being worked out; the frozen arm's checkpoint at step 12,500
-is in `frozen/` for that.
+leading minor of order 8 is not positive-definite"). The kernel head built each row's
+neighbour scatter by expanding it into second moments, E[zzᵀ] − z E[z]ᵀ − E[z] zᵀ + zzᵀ,
+which cancels in float32. When the network learns sharp kernels along near-deterministic
+relations, which is what the causal prior teaches, the true scatter is nearly singular
+and the expansion comes out slightly indefinite. On the frozen arm's step-12,500
+checkpoint, every causal-task covariance's least eigenvalue already sat at the 1e-4
+noise floor, and one fell below it (9.97e-5). The learned bandwidth, which scales the
+scatter, then grew enough to push it past the floor.
+
+The fix computes the scatter as a weighted sum of centred outer products, which is
+positive semidefinite in floating point. On 1,024 rows along a line through a far-off
+point, the expansion is indefinite on every row (least eigenvalue −3.9e-5) and the
+centred form's worst rounding is −2.9e-8. Both checkpoints' log-likelihoods are
+unchanged to 3e-5 nats. The fine-tuned arm never hit the failure; its results stand.
