@@ -1,0 +1,42 @@
+{
+ "joint: chained - tabpfn_copula": {
+  "median": 0.2274,
+  "mean": 0.4083,
+  "chained ahead": 22
+ },
+ "joint: chained - tabpfn_kernel": {
+  "median": 0.21,
+  "mean": 0.3862,
+  "chained ahead": 23
+ },
+ "joint: chained - own_kernel": {
+  "median": 0.1481,
+  "mean": 0.2573,
+  "chained ahead": 23
+ },
+ "joint: chained - best_consistent": {
+  "median": 0.1424,
+  "mean": 0.2452,
+  "chained ahead": 22
+ },
+ "given: chained - tabpfn_copula": {
+  "median": 0.3554,
+  "mean": 0.5923,
+  "chained ahead": 22
+ },
+ "given: chained - tabpfn_kernel": {
+  "median": 0.3069,
+  "mean": 0.5861,
+  "chained ahead": 23
+ },
+ "given: chained - own_kernel": {
+  "median": 0.2237,
+  "mean": 0.3508,
+  "chained ahead": 23
+ },
+ "given: chained - best_consistent": {
+  "median": 0.2237,
+  "mean": 0.3404,
+  "chained ahead": 22
+ }
+}

@@ -40,38 +40,25 @@ The two arms differ in one factor.
 | TabPFN making the marginals | frozen | frozen (the same) |
 | Adapter and head | peak learning rate 1e-3 | the same |
 
-Both arms share everything else: the task stream (seed 0), 20,000 cells per step, fp16 autocast with the head in fp32, and 420 minutes on one T4 each, with snapshots at 60 and 180 minutes. The tuned arm takes fewer, costlier steps in the same time, and the snapshots show whether that matters.
+Both arms share everything else: the task stream (seed 0), 20,000 cells per step (the tuned arm backpropagates them in slices of 4,000 cells, which gives the same update in less memory), fp16 autocast with the head in fp32, and 420 minutes on one T4 each, with snapshots at 60 and 180 minutes. The tuned arm takes fewer, costlier steps in the same time, and the snapshots show whether that matters.
 
 **Why this factor.** TabPFN's cards were pretrained to serve one target column, so they may not carry the joint structure the head needs. Fine-tuning the copy that makes them tests that directly. The marginals come from the frozen original in both arms, so only the dependence model differs.
 
 ## What we know going in
 
-Decomposition shards 0 and 1 cover 14 tables. Whole-row leads over the classical copula, in nats per cell, mean over settings:
+**Whole rows and conditionals** (`results/decomposition`, all 23 tables). Chained TabPFN leads the copula by a median 0.27 nats per cell on whole rows. Swapping TabPFN's marginals into the copula recovers only 0.03 of that, so most of TabPFN's lead is in its dependence model. The best consistent model per table, of TabPFN marginals with a copula, TabPFN marginals with a kernel, and our own-body kernel head, trails chained TabPFN by a median 0.142 on whole rows and 0.224 on view 2 given view 1. Our kernel head is that best model on 15 of 23 tables, so a learned dependence model is worth more than TabPFN's marginals.
 
-| Table | Chained TabPFN | TabPFN marginals + Gaussian copula | Kernel head, own body, 70 min |
-|---|---|---|---|
-| Moneyball | 0.007 | −0.005 | −0.040 |
-| QSAR fish toxicity | 0.060 | 0.004 | 0.047 |
-| california housing | 0.320 | 0.064 | 0.110 |
-| cpu activity | 0.462 | 0.355 | 0.326 |
-| fifa | 0.093 | −0.013 | 0.009 |
-| geographical origin of music | 0.084 | 0.047 | 0.055 |
-| kin8nm | 0.075 | 0.062 | 0.031 |
-| miami housing | 1.094 | 0.002 | 0.441 |
-| naval propulsion plant | 1.941 | 0.023 | 0.953 |
-| pumadyn32nh | 0.073 | 0.075 | 0.012 |
-| red wine | 0.084 | 0.040 | 0.069 |
-| superconductivity | 0.809 | 0.149 | 0.418 |
-| wave energy | 0.166 | 0.132 | 0.076 |
-| white wine | 0.092 | 0.021 | 0.053 |
+An earlier reading from the first 14 tables put that median at 0.037. Those were mostly easy tables; the last 9 are where chained TabPFN leads most.
 
-The two halves win on different tables. TabPFN's marginals carry cpu activity, kin8nm, pumadyn and wave energy, where our own body's warps are weaker. Our kernel head's dependence carries QSAR, california, miami, naval, superconductivity and white wine, where a Gaussian copula on TabPFN's marginals recovers almost nothing. Taking the better of the two per table, chained TabPFN's median lead on these 14 tables is 0.037; against either alone it's 0.064–0.073. TabJoint has both halves, so a median near 0.04–0.06 is a fair expectation. That per-table maximum is optimistic, because it picks the winner after the fact.
+**Missing patterns** (`results/missing`). Refitting TabPFN for every missing cell leads our 10-hour anchored head by a median 0.15 nats per missing cell at 64 rows and 0.22 at 256, at about 1,000 times the compute. TabPFN with unknowns as NaN, at roughly TabJoint's cost, trails the copula and has an order gap of 0.22–0.24.
+
+**Expectation.** TabJoint has TabPFN's marginals and a trained dependence model on TabPFN's cards, so it should beat the best of those three per table: a primary lead of about 0.08–0.14 on whole rows. Below 0.08 would mean TabPFN's cards carry most of what its chained conditionals know.
 
 ## Endpoints
 
 All comparisons are paired task by task. Real-table tasks are seeded by table, width and context size, identically to `results/real_baselines` and the decomposition shards. Missing-pattern and discrete tasks match their baseline shards.
 
-**Primary.** Chained TabPFN's lead over TabJoint (powered four-member ensemble) on whole rows, in nats per cell. It's the median over the 23 tables of each table's mean over its settings (up to 2 widths × 4 context sizes), the same statistic as in `results/real_baselines/README.md`. Our best model so far trails by 0.124 (anchored head, 20 hours) on it; the 70-minute kernel head by 0.148.
+**Primary.** Chained TabPFN's lead over TabJoint (powered four-member ensemble) on whole rows, in nats per cell. It's the median over the 23 tables of each table's mean over its settings (up to 2 widths × 4 context sizes), the same statistic as in `results/real_baselines/README.md`. Our best model so far trails by 0.124 (anchored head, 20 hours) on it; the 70-minute kernel head by 0.148; the best consistent model per table by 0.142.
 
 Each arm gets its own primary score. The headline arm is the one with the lower synthetic validation excess at the end of training, chosen on synthetic tasks, not on the real tables.
 
@@ -92,9 +79,15 @@ Each arm gets its own primary score. The headline arm is the one with the lower 
 7. **Copying.** The share of draws nearer the context than a holdout, against the own-body kernel head's 0.584 at 256 rows; near-exact copies should stay near zero.
 8. **Consistency check.** The integral gap should be about 1e-4 or less. That's a sanity check, not a result.
 
-**Expected failures.** Named in advance: naval propulsion plant, video transcoding, miami housing and superconductivity, where chained TabPFN leads every model of ours by 0.4–1.4. They stay in the primary median and are reported per table.
+**Expected failures.** Named in advance: video transcoding, naval propulsion plant, miami housing, forest fires, superconductivity and diamonds, where chained TabPFN leads every consistent model by 0.26–1.36 on whole rows. They stay in the primary median and are reported per table.
 
 ## Schedule and checks
 
 1. **Smoke run, about 50 minutes.** Each arm trains for 6 minutes, then every stage runs on one or two tables and a few tasks. Pass requires every stage to exit 0 on both arms, the tuned arm's peak memory under 14 GB per T4, and both arms' step rates recorded. The stage times set the full run's scoring budget.
+
+   What the smoke runs found so far:
+
+   - **Run 1:** failed at the first update. Kaggle's current image ships PyTorch built for CUDA 13, which has no kernels for the T4. The launcher now installs the CUDA 12.8 build of the same PyTorch version and, before training, runs every linear-algebra and special-function operation the head uses on each GPU.
+   - **Run 2:** the frozen arm passed every stage: about 80 steps a minute, peak memory 0.66 GB, validation excess 0.467 falling to 0.412 in 476 steps, each scoring stage under a minute on the smoke subset. The tuned arm ran out of T4 memory in its first backward pass through TabPFN. It now backpropagates each batch in slices of 4,000 cells. On CPU the sliced gradients match the whole batch's to a relative 1e-6, so the arms still differ only in fine-tuning.
+   - **Run 3:** checks the tuned arm's memory and step rate with slicing. Log lines now report peak memory since the previous line, so the run shows memory for each shape.
 2. **Full run, pushed as soon as the smoke run passes.** 420 minutes of training, then scoring in order of priority: real tables, missing patterns, synthetic grid, discrete columns, copying, snapshots. Every stage stops at 11.5 hours, inside Kaggle's 12-hour limit, so outputs are saved even if the last stages don't finish.

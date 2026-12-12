@@ -160,8 +160,15 @@ def plot(found: dict, path: Path) -> None:
         ax.set_xlabel("seconds per task (log scale)")
         ax.grid(alpha=0.3, lw=0.6)
         ax.spines[["top", "right"]].set_visible(False)
-    for ax in axes[1 : len(sizes)]:
-        ax.sharey(axes[0])
+    ends = [
+        e["lead"] + sign * e["se"]
+        for by in found.values()
+        for e in by.values()
+        for sign in (-1, 1)
+    ]
+    pad = 0.06 * (max(ends) - min(ends))
+    for ax in axes[: len(sizes)]:
+        ax.set_ylim(min(ends) - pad, max(ends) + pad)
     axes[0].set_ylabel("lead over the copula (nats per missing cell)")
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=4, frameon=False, fontsize=9)
@@ -183,7 +190,7 @@ def plot(found: dict, path: Path) -> None:
         fontsize=9,
     )
     gaps.invert_yaxis()
-    gaps.set_xlabel("nats per missing cell (every consistent joint: 0)")
+    gaps.set_xlabel("nats per missing cell\n(every consistent joint: 0)")
     gaps.set_title("chained TabPFN's order gap")
     gaps.spines[["top", "right"]].set_visible(False)
     fig.suptitle(
