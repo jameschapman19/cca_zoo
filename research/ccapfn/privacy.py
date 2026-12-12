@@ -110,6 +110,7 @@ def main() -> None:
     parser.add_argument("--model", action="append", default=[], help="LABEL=path")
     parser.add_argument("--tasks", type=int, default=8, help="tasks per table and size")
     parser.add_argument("--cache", default="openml_cache")
+    parser.add_argument("--shard", default="0/1", help="i/n: every nth table from i")
     parser.add_argument("--out", default="privacy")
     parser.add_argument("--device", default="cpu", help="where the models run")
     args = parser.parse_args()
@@ -118,9 +119,11 @@ def main() -> None:
         label: load(Path(path)).to(device).eval()
         for label, path in (m.split("=", 1) for m in args.model)
     }
+    shard, shards = map(int, args.shard.split("/"))
+    found = sorted(fetch(Path(args.cache)).items())[shard::shards]
     tables = {
         name: continuous(pd.read_parquet(path), ignored)
-        for name, (path, ignored) in sorted(fetch(Path(args.cache)).items())
+        for name, (path, ignored) in found
     }
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
