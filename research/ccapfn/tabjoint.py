@@ -78,8 +78,10 @@ def _passes(
         hook = network.blocks[-1].register_forward_hook(
             lambda _module, _inputs, output: last.append(output[0])
         )
-        network(xs, ys, only_return_standard_out=False)
-        hook.remove()
+        try:  # a checkpoint's recompute stops early by raising: the hook must go
+            network(xs, ys, only_return_standard_out=False)
+        finally:
+            hook.remove()
         return last[0][:, : ys.shape[0], :-1].transpose(0, 1)
 
     trained = torch.is_grad_enabled() and any(

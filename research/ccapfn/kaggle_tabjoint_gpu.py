@@ -53,13 +53,7 @@ CODE = (
 )  # fmt: skip
 CARDS = "table"
 ROWS = "32,64,128,256"
-# The tuned arm backpropagates through TabPFN, which needs memory for every
-# cell: it takes the same 20,000-cell batches in slices of 4,000, one backward
-# pass each, which gives the same update.
-ARMS = {
-    "frozen": [],
-    "tuned": ["--tune-tabpfn", "--lr", "1e-5", "--micro-cells", "4000"],
-}
+ARMS = {"frozen": [], "tuned": ["--tune-tabpfn", "--lr", "1e-5"]}
 SMOKE = MODE == "smoke"
 TRAIN_MINUTES = 6 if SMOKE else 420
 KEEP = (2, 4) if SMOKE else (60, 180)

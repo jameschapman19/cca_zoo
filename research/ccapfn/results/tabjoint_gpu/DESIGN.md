@@ -41,7 +41,7 @@ The two arms differ in one factor.
 | TabPFN making the marginals | frozen | frozen (the same) |
 | Adapter and head | peak learning rate 1e-3 | the same |
 
-Both arms share everything else: the task stream (seed 0), 20,000 cells per step (the tuned arm backpropagates them in slices of 4,000 cells, which gives the same update in less memory), fp16 autocast with the head in fp32, and 420 minutes on one T4 each, with snapshots at 60 and 180 minutes. The tuned arm takes fewer, costlier steps in the same time, and the snapshots show whether that matters.
+Both arms share everything else: the task stream (seed 0), 20,000 cells per step, fp16 autocast with the head in fp32, and 420 minutes on one T4 each, with snapshots at 60 and 180 minutes. The tuned arm takes fewer, costlier steps in the same time, and the snapshots show whether that matters.
 
 **Why this factor.** TabPFN's cards were pretrained to serve one target column, so they may not carry the joint structure the head needs. Fine-tuning the copy that makes them tests that directly. The marginals come from the frozen original in both arms, so only the dependence model differs.
 
@@ -89,6 +89,8 @@ Each arm gets its own primary score. The headline arm is the one with the lower 
    What the smoke runs found so far:
 
    - **Run 1:** failed at the first update. Kaggle's current image ships PyTorch built for CUDA 13, which has no kernels for the T4. The launcher now installs the CUDA 12.8 build of the same PyTorch version and, before training, runs every linear-algebra and special-function operation the head uses on each GPU.
-   - **Run 2:** the frozen arm passed every stage: about 80 steps a minute, peak memory 0.66 GB, validation excess 0.467 falling to 0.412 in 476 steps, each scoring stage under a minute on the smoke subset. The tuned arm ran out of T4 memory in its first backward pass through TabPFN. It now backpropagates each batch in slices of 4,000 cells. On CPU the sliced gradients match the whole batch's to a relative 1e-6, so the arms still differ only in fine-tuning.
-   - **Run 3:** checks the tuned arm's memory and step rate with slicing. Log lines now report peak memory since the previous line, so the run shows memory for each shape.
+   - **Run 2:** the frozen arm passed every stage: about 80 steps a minute, peak memory 0.66 GB, validation excess 0.467 falling to 0.412 in 476 steps, each scoring stage under a minute on the smoke subset. The tuned arm ran out of T4 memory within its first ten steps.
+   - **Run 3:** the same, with the tuned arm's batches backpropagated in 4,000-cell slices. The frozen arm passed again (76 steps a minute, at most 0.64 GB at every shape).
+   - **The cause** was a leak, found on CPU by counting live tensors after each step. TabJoint reads TabPFN's last block through a forward hook. When gradients flow, that pass sits inside a checkpoint, and PyTorch stops a checkpoint's recompute early by raising, so the hook was never removed: every step left hooks that kept appending block outputs, with their graphs. A separate GPU probe measured one tuned update at 0.2–0.7 GB for every shape. With the hook removed in a `finally`, live memory stays flat across steps, and the tuned arm takes whole batches like the frozen one. Only tuned training was affected; no tuned results existed.
+   - **Run 4:** checks both arms end to end with the fix; log lines report peak memory since the previous line, for each shape.
 2. **Full run, pushed as soon as the smoke run passes.** 420 minutes of training, then scoring in order of priority: real tables, missing patterns, synthetic grid, discrete columns, copying, snapshots. Every stage stops at 11.5 hours, inside Kaggle's 12-hour limit, so outputs are saved even if the last stages don't finish.
