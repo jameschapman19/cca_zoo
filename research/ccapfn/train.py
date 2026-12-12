@@ -17,7 +17,7 @@ import json
 import math
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import torch
@@ -172,18 +172,26 @@ def set_rate(
 
 
 def _update(
-    loss: torch.Tensor,
+    losses: Iterable[torch.Tensor],
     model: torch.nn.Module,
     opt: torch.optim.Optimizer,
     scaler: torch.amp.GradScaler,
-) -> None:
-    """One optimiser step with gradient scaling and clipping."""
+) -> torch.Tensor:
+    """One optimiser step on the sum of ``losses``, with scaling and clipping.
+
+    Each loss is backpropagated as it comes, so a batch split into slices
+    needs memory for one slice only. Returns the summed loss.
+    """
     opt.zero_grad(set_to_none=True)
-    scaler.scale(loss).backward()
+    total = torch.zeros(())
+    for loss in losses:
+        scaler.scale(loss).backward()
+        total = total.to(loss.device) + loss.detach()
     scaler.unscale_(opt)
     torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
     scaler.step(opt)
     scaler.update()
+    return total
 
 
 def train(args: argparse.Namespace) -> None:
@@ -228,7 +236,7 @@ def train(args: argparse.Namespace) -> None:
         spectrum = spectrum_loss(
             quantiles, logits, members, tasks.strength, tasks.members
         )
-        _update(score + args.spectrum_weight * spectrum, model, opt, scaler)
+        _update([score + args.spectrum_weight * spectrum], model, opt, scaler)
         last = step == args.steps or float(clock) > args.minutes
         if rank == 0 and (step % args.log_every == 0 or last):
             log.append(

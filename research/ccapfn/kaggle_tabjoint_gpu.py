@@ -53,7 +53,13 @@ CODE = (
 )  # fmt: skip
 CARDS = "table"
 ROWS = "32,64,128,256"
-ARMS = {"frozen": [], "tuned": ["--tune-tabpfn", "--lr", "1e-5"]}
+# The tuned arm backpropagates through TabPFN, which needs memory for every
+# cell: it takes the same 20,000-cell batches in slices of 4,000, one backward
+# pass each, which gives the same update.
+ARMS = {
+    "frozen": [],
+    "tuned": ["--tune-tabpfn", "--lr", "1e-5", "--micro-cells", "4000"],
+}
 SMOKE = MODE == "smoke"
 TRAIN_MINUTES = 6 if SMOKE else 420
 KEEP = (2, 4) if SMOKE else (60, 180)
@@ -157,7 +163,11 @@ def run(arm: str, gpu: int, failed: dict[str, list[str]]) -> None:
     """
     out = Path(f"run_{arm}")
     out.mkdir(exist_ok=True)
-    env = {**os.environ, "CUDA_VISIBLE_DEVICES": str(gpu)}
+    env = {
+        **os.environ,
+        "CUDA_VISIBLE_DEVICES": str(gpu),
+        "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+    }
     failed[arm] = []
     with open(out / "stdout.txt", "w") as log:
         for name, command in stages(arm):

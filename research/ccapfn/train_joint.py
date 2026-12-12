@@ -31,7 +31,7 @@ import argparse
 import itertools
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -163,6 +163,13 @@ def arguments() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--cells", type=int, default=50_000, help="body cells per batch, per chip"
+    )
+    parser.add_argument(
+        "--micro-cells",
+        type=int,
+        default=0,
+        help="backpropagate each batch in slices of at most this many body cells "
+        "(at least one task each), for the same update in less memory; 0: whole",
     )
     parser.add_argument("--steps", type=int, default=1_000_000)
     parser.add_argument(
@@ -361,7 +368,7 @@ class Run:
 def entry(
     step: int, shape: list[int], loss: torch.Tensor, minutes: float, rt: Runtime
 ) -> dict:
-    """One training log line, with peak GPU memory on CUDA."""
+    """One training log line, with peak GPU memory since the last one on CUDA."""
     line = {
         "step": step,
         "shape": shape,
@@ -370,6 +377,7 @@ def entry(
     }
     if rt.device.type == "cuda":
         line["peak_gb"] = round(torch.cuda.max_memory_allocated() / 1e9, 2)
+        torch.cuda.reset_peak_memory_stats()
     return line
 
 
@@ -407,6 +415,24 @@ def start(args: argparse.Namespace, rt: Runtime, resumed: dict | None) -> Run:
     return Run(
         model, opt, scaler, g, resumed["step"], resumed["minutes"], resumed["log"]
     )
+
+
+def slice_losses(
+    model: JointPFN | MaskedPFN | TabJoint,
+    tasks: Tasks,
+    rt: Runtime,
+    g: torch.Generator,
+    discrete: bool,
+    size: int,
+) -> Iterator[torch.Tensor]:
+    """The batch loss in slices of ``size`` tasks, each weighted by its share.
+
+    They sum to the whole batch's loss and can be backpropagated one at a time.
+    """
+    b = len(tasks.context)
+    for i in range(0, b, size):
+        part = tasks[i : i + size]
+        yield batch_loss(model, part, rt, g, discrete) * (len(part.context) / b)
 
 
 def batch_loss(
@@ -482,8 +508,11 @@ def main() -> None:
             causal=args.causal, discrete=args.discrete,
         )  # fmt: skip
         tasks = rt.place(drawn)
-        loss = batch_loss(model, tasks, rt, run.g, args.discrete > 0)
-        _update(loss, model, opt, run.scaler)
+        size = args.micro_cells // ((rows + 1 + held) * VIEWS * width) or 1
+        losses = slice_losses(
+            model, tasks, rt, run.g, args.discrete > 0, size if args.micro_cells else b
+        )
+        loss = _update(losses, model, opt, run.scaler)
         rt.sync()
         run.step, run.minutes = step, minutes
         last = step == args.steps or minutes > args.minutes
