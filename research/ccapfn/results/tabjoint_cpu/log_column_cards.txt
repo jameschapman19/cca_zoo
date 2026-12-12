@@ -1,0 +1,6 @@
+{"device": "cpu", "chips": 1}
+{"copula_excess": {"joint": {"linear/32": 0.1191, "linear": 0.0643, "all": 0.5858, "linear/64": 0.0718, "linear/128": 0.0433, "linear/256": 0.0231, "monotone/32": 0.2701, "monotone": 0.2098, "monotone/64": 0.2306, "monotone/128": 0.1974, "monotone/256": 0.1413, "flow/32": 0.3627, "flow": 0.276, "flow/64": 0.2687, "flow/128": 0.2707, "flow/256": 0.2018, "causal/32": 1.7523, "causal": 1.7932, "causal/64": 2.0712, "causal/128": 1.8501, "causal/256": 1.4991}, "given": {"linear/32": 0.1399, "linear": 0.0772, "all": 0.6822, "linear/64": 0.089, "linear/128": 0.0518, "linear/256": 0.0281, "monotone/32": 0.2895, "monotone": 0.2345, "monotone/64": 0.2733, "monotone/128": 0.2157, "monotone/256": 0.1594, "flow/32": 0.3685, "flow": 0.2909, "flow/64": 0.3073, "flow/128": 0.2773, "flow/256": 0.2106, "causal/32": 1.8784, "causal": 2.1262, "causal/64": 2.5362, "causal/128": 2.2603, "causal/256": 1.8297}}, "check_minutes": 2.34}
+{"step": 20, "shape": [128, 8, 2], "nll_per_cell": 0.7828, "minutes": 1.87}
+{"step": 40, "shape": [128, 8, 2], "nll_per_cell": 1.324, "minutes": 3.53}
+{"step": 60, "shape": [64, 4, 7], "nll_per_cell": 1.013, "minutes": 4.69}
+{"step": 80, "shape": [128, 4, 3], "nll_per_cell": 0.7221, "minutes": 5.72}
