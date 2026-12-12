@@ -40,6 +40,7 @@ NOISE = 1e-4  # least diagonal variance of a component, in warped units: low
 # enough for near-deterministic columns, whose noise is 1-3% of their spread
 LOG2PI = math.log(2 * math.pi)
 PER_ROW_LIMIT = 2**24  # covariance entries factorised at once when rows differ
+RATE_ROWS = 128  # context rows at which the kernel head's constants apply as read
 WIDTH = 2 * EDGE / BINS
 
 
@@ -1112,6 +1113,12 @@ class KernelHead(nn.Module):
     neighbours' scatter. The conditional of this joint given some cells is a
     softmax over the context rows: attention whose denominator is the
     marginal.
+
+    The table-level settings are power laws in the number of rows n: each is
+    read at RATE_ROWS and moves with log n at a slope read from the context,
+    and the bandwidth also falls at the kernel estimator's own rate,
+    n^(-2/(c+4)) in variance for c columns (Silverman 1986), so a head trained
+    on small contexts keeps narrowing its kernels on larger ones.
     """
 
     def __init__(self, d: int, warps: bool = True) -> None:
@@ -1131,10 +1138,13 @@ class KernelHead(nn.Module):
         # covariance) strengths, the centre shrinkage a, the bandwidth and the
         # reach of a neighbourhood in mean squared score per column.
         self.prior = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 6))
+        self.rate = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 6))  # slopes in log n
         with torch.no_grad():
-            for layer in (self.query[-1], self.key[-1], self.row[-1], self.prior[-1]):
+            heads = (self.query, self.key, self.row, self.prior, self.rate)
+            for layer in (head[-1] for head in heads):
                 layer.weight.mul_(0.01)
             self.row[-1].bias.zero_()
+            self.rate[-1].bias.zero_()
             positive = torch.tensor([1.0, 1.0, 4.0]).expm1().log()
             shrink, bandwidth, reach = math.log(0.9 / 0.1), math.log(0.5), math.log(0.1)
             self.prior[-1].bias.copy_(
@@ -1175,12 +1185,14 @@ class KernelHead(nn.Module):
             z = marginal(context)[0].to(dtype)
             on = columns.to(dtype)
             pooled = (tokens * on[..., None]).sum(1) / on.sum(1, keepdim=True)
-            raw = self.prior(pooled)
+            held = (observed & columns[:, None]).to(dtype)
+            alive = held.any(-1)  # rows with any observed cell get a kernel
+            size = torch.log(alive.sum(1, keepdim=True).to(dtype) / RATE_ROWS)
+            raw = self.prior(pooled) + self.rate(pooled) * size
             kappa, tau0, tau = (nn.functional.softplus(raw[:, :3]) + 0.01).split(1, -1)
             shrink = torch.sigmoid(raw[:, 3:4])[..., None]  # (b, 1, 1)
             bandwidth, reach = raw[:, 4:].exp().split(1, -1)
-            held = (observed & columns[:, None]).to(dtype)
-            alive = held.any(-1)  # rows with any observed cell get a kernel
+            bandwidth = bandwidth * torch.exp(-2 * size / (on.sum(1, keepdim=True) + 4))
             row = (rows * held[..., None]).sum(2) / held.sum(2).clamp_min(1)[..., None]
             square = on[:, None, :, None] * on[:, None, None, :]
             outside = torch.diag_embed(1 - on)[:, None]
@@ -1267,14 +1279,15 @@ class JointPFN(nn.Module):
 def warm_from_joint(model: JointPFN, checkpoint: Path) -> None:
     """Load a joint checkpoint's body and warp into ``model``.
 
-    A checkpoint with the same head loads whole. Otherwise both heads' column
-    MLPs give the warp in their first BINS + 4 outputs, so a column head's
-    warp carries over to an anchored head; the rest of the head keeps its
+    A checkpoint with the same head loads whole; parameters the head has
+    gained since keep their initialisation. Otherwise both heads' column MLPs
+    give the warp in their first BINS + 4 outputs, so a column head's warp
+    carries over to an anchored head; the rest of the head keeps its
     initialisation.
     """
     state = torch.load(checkpoint, map_location="cpu")["model"]
-    if state.keys() == model.state_dict().keys():
-        model.load_state_dict(state)
+    if state.keys() <= model.state_dict().keys():
+        model.load_state_dict(state, strict=False)
         return
     model.body.load_state_dict(
         {k.removeprefix("body."): v for k, v in state.items() if k.startswith("body.")}
