@@ -118,6 +118,7 @@ def evaluate(
     kinds: list[str],
     device: torch.device,
     held_out: int = 256,
+    sizes: tuple[int, ...] = ROWS,
 ) -> dict:
     """Per-cell means of every metric, and the worst consistency gap per model."""
     g = torch.Generator().manual_seed(2468)
@@ -125,7 +126,7 @@ def evaluate(
         name for name, model in models.items() if not isinstance(model, MaskedPFN)
     ]
     results, worst = {}, dict.fromkeys(joints, 0.0)
-    for kind, width, rows in itertools.product(kinds, WIDTHS, ROWS):
+    for kind, width, rows in itertools.product(kinds, WIDTHS, sizes):
         t = sample(
             tasks, rows, width, VIEWS, 256, g, exact=True,
             kind=JOINT_KINDS[kind], missing=False, density=True, ancestral=True,
@@ -198,6 +199,9 @@ def main() -> None:
     parser.add_argument(
         "--held-out", type=int, default=256, help="held-out rows scored per task"
     )
+    parser.add_argument(
+        "--rows", default=",".join(map(str, ROWS)), help="context sizes to score"
+    )
     args = parser.parse_args()
     device = torch.device(args.device)
     models = {
@@ -207,8 +211,9 @@ def main() -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     result = evaluate(
-        models, args.tasks, args.chunk, args.kinds.split(","), device, args.held_out
-    )
+        models, args.tasks, args.chunk, args.kinds.split(","), device, args.held_out,
+        tuple(map(int, args.rows.split(","))),
+    )  # fmt: skip
     (out / "evaluation.json").write_text(json.dumps(result, indent=1))
     print(json.dumps(result["consistency_gap"]))
 
