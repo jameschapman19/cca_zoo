@@ -40,8 +40,6 @@ import time
 import urllib.request
 from pathlib import Path
 
-import torch
-
 MODE = "full"
 COMMIT = "pinned at push"
 BASE = (
@@ -61,15 +59,39 @@ TRAIN_MINUTES = 6 if SMOKE else 420
 KEEP = (2, 4) if SMOKE else (60, 180)
 DEADLINE = time.time() + 60 * (50 if SMOKE else 690)
 CACHE = "openml_cache"
+# Kaggle's image ships PyTorch built for CUDA 13, without kernels for the T4
+# (compute capability 7.5); the same release built for CUDA 12.8 has them.
+TORCH = "torch==2.11.0+cu128"
+PREFLIGHT = """
+import torch
+print(torch.__version__, torch.cuda.get_arch_list(), flush=True)
+for dtype in (torch.float32, torch.float64):
+    a = torch.randn(64, 8, 8, device="cuda", dtype=dtype)
+    eye = torch.eye(8, device="cuda", dtype=dtype)
+    chol = torch.linalg.cholesky(a @ a.mT + 8 * eye)
+    b = torch.randn(64, 8, 3, device="cuda", dtype=dtype)
+    torch.cholesky_solve(b, chol)
+    torch.linalg.solve_triangular(chol, b, upper=False)
+    torch.special.log_ndtr(b), torch.special.ndtri(torch.rand_like(b))
+with torch.autocast("cuda", dtype=torch.float16):
+    torch.randn(64, 64, device="cuda") @ torch.randn(64, 64, device="cuda")
+torch.cuda.synchronize()
+"""
 
-subprocess.run(
-    [sys.executable, "-m", "pip", "install", "-q", "tabpfn==10.3.0"], check=True
-)
+pip = [sys.executable, "-m", "pip", "install", "-q"]
+index = "https://download.pytorch.org/whl/cu128"
+subprocess.run([*pip, TORCH, "--extra-index-url", index], check=True)
+subprocess.run([*pip, "tabpfn==10.3.0"], check=True)
 for name in CODE:
     urllib.request.urlretrieve(f"{BASE}/{name}", name)
-gpus = [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())]
-print(MODE, torch.__version__, gpus, flush=True)
+gpus = subprocess.run(
+    ["nvidia-smi", "-L"], capture_output=True, text=True, check=True
+).stdout.splitlines()
+print(MODE, gpus, flush=True)
 assert len(gpus) == len(ARMS), gpus
+for gpu in range(len(gpus)):
+    env = {**os.environ, "CUDA_VISIBLE_DEVICES": str(gpu)}
+    subprocess.run([sys.executable, "-c", PREFLIGHT], check=True, env=env)
 fetch = "from pathlib import Path; from evaluate_real import fetch; fetch(Path('{}'))"
 subprocess.run([sys.executable, "-c", fetch.format(CACHE)], check=True)
 
