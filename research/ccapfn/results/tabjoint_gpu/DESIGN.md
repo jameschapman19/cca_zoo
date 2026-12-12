@@ -28,6 +28,7 @@ Each was tested before the run:
 | A quarter of tasks with discrete columns | 21 of 35 suite tables have discrete columns; without these tasks the head never sees a lattice |
 | Missing cells in the context | Real tables have them; the missing-pattern benchmark scores them |
 | Scored as a powered four-member ensemble | +0.014 nats per cell over one pass on whole rows, 15 of 16 settings; chained TabPFN ensembles too |
+| Kernel settings follow power laws in the number of context rows | Neutral at 32–256 rows; better on causal tasks at 512 and 1,024 (about 0.04 nats per cell at 1,024). `results/kernel_rates` |
 | Context rows 32–256 in training | The benchmarks score up to 256; extrapolation to 512 and 1,024 is checked separately |
 
 ## Arms
