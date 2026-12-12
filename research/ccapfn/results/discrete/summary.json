@@ -1,0 +1,522 @@
+{
+ "tables": {
+  "Moneyball": {
+   "columns": 7,
+   "continuous_columns": 6,
+   "joint": {
+    "discrete_kept": 0.3645,
+    "continuous_only": 0.0051
+   },
+   "given": {
+    "discrete_kept": 0.6132,
+    "continuous_only": 0.0145
+   },
+   "single": {
+    "discrete_kept": 0.6912,
+    "continuous_only": 0.012
+   }
+  },
+  "QSAR_fish_toxicity": {
+   "columns": 5,
+   "continuous_columns": 4,
+   "joint": {
+    "discrete_kept": 0.17,
+    "continuous_only": 0.0197
+   },
+   "given": {
+    "discrete_kept": 0.1615,
+    "continuous_only": 0.0391
+   },
+   "single": {
+    "discrete_kept": 0.1949,
+    "continuous_only": 0.0607
+   }
+  },
+  "abalone": {
+   "columns": 8,
+   "continuous_columns": 6,
+   "joint": {
+    "discrete_kept": 0.4069,
+    "continuous_only": 0.0898
+   },
+   "given": {
+    "discrete_kept": 0.4486,
+    "continuous_only": 0.1443
+   },
+   "single": {
+    "discrete_kept": 0.3391,
+    "continuous_only": 0.2182
+   }
+  },
+  "airfoil_self_noise": {
+   "columns": 6,
+   "continuous_columns": 2,
+   "joint": {
+    "discrete_kept": 1.4301
+   },
+   "given": {
+    "discrete_kept": 1.8796
+   },
+   "single": {
+    "discrete_kept": 2.3395
+   }
+  },
+  "auction_verification": {
+   "columns": 4,
+   "continuous_columns": 1,
+   "joint": {
+    "discrete_kept": 0.0147
+   },
+   "given": {
+    "discrete_kept": 0.0362
+   },
+   "single": {
+    "discrete_kept": 0.047
+   }
+  },
+  "brazilian_houses": {
+   "columns": 6,
+   "continuous_columns": 2,
+   "joint": {
+    "discrete_kept": 0.7973
+   },
+   "given": {
+    "discrete_kept": 0.231
+   },
+   "single": {
+    "discrete_kept": 0.1073
+   }
+  },
+  "california_housing": {
+   "columns": 9,
+   "continuous_columns": 8,
+   "joint": {
+    "discrete_kept": 0.1613,
+    "continuous_only": 0.192
+   },
+   "given": {
+    "discrete_kept": 0.2277,
+    "continuous_only": 0.2797
+   },
+   "single": {
+    "discrete_kept": 0.2622,
+    "continuous_only": 0.3167
+   }
+  },
+  "concrete_compressive_strength": {
+   "columns": 8,
+   "continuous_columns": 3,
+   "joint": {
+    "discrete_kept": 0.8662
+   },
+   "given": {
+    "discrete_kept": 1.0966
+   },
+   "single": {
+    "discrete_kept": 1.1783
+   }
+  },
+  "cpu_activity": {
+   "columns": 17,
+   "continuous_columns": 7,
+   "joint": {
+    "discrete_kept": 0.5949,
+    "continuous_only": 0.1122
+   },
+   "given": {
+    "discrete_kept": 0.6661,
+    "continuous_only": 0.1562
+   },
+   "single": {
+    "discrete_kept": 0.6467,
+    "continuous_only": 0.1775
+   }
+  },
+  "diamonds": {
+   "columns": 7,
+   "continuous_columns": 6,
+   "joint": {
+    "discrete_kept": 1.0556,
+    "continuous_only": 0.3567
+   },
+   "given": {
+    "discrete_kept": 1.6367,
+    "continuous_only": 0.5887
+   },
+   "single": {
+    "discrete_kept": 1.8976,
+    "continuous_only": 0.8426
+   }
+  },
+  "energy_efficiency": {
+   "columns": 7,
+   "continuous_columns": 1,
+   "joint": {
+    "discrete_kept": 1.3694
+   },
+   "given": {
+    "discrete_kept": 1.7727
+   },
+   "single": {
+    "discrete_kept": 1.5857
+   }
+  },
+  "fifa": {
+   "columns": 28,
+   "continuous_columns": 16,
+   "joint": {
+    "discrete_kept": 0.3289,
+    "continuous_only": 0.049
+   },
+   "given": {
+    "discrete_kept": 0.3987,
+    "continuous_only": 0.0609
+   },
+   "single": {
+    "discrete_kept": 0.4651,
+    "continuous_only": 0.0765
+   }
+  },
+  "forest_fires": {
+   "columns": 10,
+   "continuous_columns": 4,
+   "joint": {
+    "discrete_kept": 0.4894,
+    "continuous_only": 0.3519
+   },
+   "given": {
+    "discrete_kept": 0.6519,
+    "continuous_only": 0.537
+   },
+   "single": {
+    "discrete_kept": 0.8022,
+    "continuous_only": 0.8357
+   }
+  },
+  "fps_benchmark": {
+   "columns": 19,
+   "continuous_columns": 1,
+   "joint": {
+    "discrete_kept": 2.6341
+   },
+   "given": {
+    "discrete_kept": 3.2428
+   },
+   "single": {
+    "discrete_kept": 3.2003
+   }
+  },
+  "geographical_origin_of_music": {
+   "columns": 73,
+   "continuous_columns": 72,
+   "joint": {
+    "discrete_kept": 0.0325,
+    "continuous_only": 0.0246
+   },
+   "given": {
+    "discrete_kept": 0.0531,
+    "continuous_only": 0.0437
+   },
+   "single": {
+    "discrete_kept": 0.0604,
+    "continuous_only": 0.0579
+   }
+  },
+  "grid_stability": {
+   "columns": 13,
+   "continuous_columns": 13,
+   "joint": {
+    "discrete_kept": 0.142,
+    "continuous_only": 0.1446
+   },
+   "given": {
+    "discrete_kept": 0.2268,
+    "continuous_only": 0.2337
+   },
+   "single": {
+    "discrete_kept": 0.2993,
+    "continuous_only": 0.336
+   }
+  },
+  "kin8nm": {
+   "columns": 9,
+   "continuous_columns": 9,
+   "joint": {
+    "discrete_kept": 0.0504,
+    "continuous_only": 0.0517
+   },
+   "given": {
+    "discrete_kept": 0.0579,
+    "continuous_only": 0.0587
+   },
+   "single": {
+    "discrete_kept": 0.0524,
+    "continuous_only": 0.0542
+   }
+  },
+  "kings_county": {
+   "columns": 13,
+   "continuous_columns": 9,
+   "joint": {
+    "discrete_kept": 0.1926,
+    "continuous_only": 0.2243
+   },
+   "given": {
+    "discrete_kept": 0.3059,
+    "continuous_only": 0.3679
+   },
+   "single": {
+    "discrete_kept": 0.3134,
+    "continuous_only": 0.5261
+   }
+  },
+  "miami_housing": {
+   "columns": 14,
+   "continuous_columns": 10,
+   "joint": {
+    "discrete_kept": 0.5603,
+    "continuous_only": 0.7171
+   },
+   "given": {
+    "discrete_kept": 0.8329,
+    "continuous_only": 1.1012
+   },
+   "single": {
+    "discrete_kept": 0.6841,
+    "continuous_only": 1.0747
+   }
+  },
+  "naval_propulsion_plant": {
+   "columns": 13,
+   "continuous_columns": 10,
+   "joint": {
+    "discrete_kept": 1.5103,
+    "continuous_only": 1.2108
+   },
+   "given": {
+    "discrete_kept": 1.5991,
+    "continuous_only": 1.3197
+   },
+   "single": {
+    "discrete_kept": 1.5707,
+    "continuous_only": 1.2936
+   }
+  },
+  "physiochemical_protein": {
+   "columns": 10,
+   "continuous_columns": 10,
+   "joint": {
+    "discrete_kept": 0.2678,
+    "continuous_only": 0.2778
+   },
+   "given": {
+    "discrete_kept": 0.4634,
+    "continuous_only": 0.4822
+   },
+   "single": {
+    "discrete_kept": 0.6701,
+    "continuous_only": 0.6887
+   }
+  },
+  "pumadyn32nh": {
+   "columns": 33,
+   "continuous_columns": 33,
+   "joint": {
+    "discrete_kept": 0.0729,
+    "continuous_only": 0.073
+   },
+   "given": {
+    "discrete_kept": 0.0808,
+    "continuous_only": 0.0813
+   },
+   "single": {
+    "discrete_kept": 0.0845,
+    "continuous_only": 0.0852
+   }
+  },
+  "red_wine": {
+   "columns": 12,
+   "continuous_columns": 7,
+   "joint": {
+    "discrete_kept": 0.1516,
+    "continuous_only": 0.0171
+   },
+   "given": {
+    "discrete_kept": 0.2416,
+    "continuous_only": 0.0345
+   },
+   "single": {
+    "discrete_kept": 0.3407,
+    "continuous_only": 0.0371
+   }
+  },
+  "sarcos": {
+   "columns": 22,
+   "continuous_columns": 22,
+   "joint": {
+    "discrete_kept": 0.2438,
+    "continuous_only": 0.2446
+   },
+   "given": {
+    "discrete_kept": 0.3583,
+    "continuous_only": 0.3586
+   },
+   "single": {
+    "discrete_kept": 0.398,
+    "continuous_only": 0.3959
+   }
+  },
+  "space_ga": {
+   "columns": 7,
+   "continuous_columns": 7,
+   "joint": {
+    "discrete_kept": 0.1249,
+    "continuous_only": 0.1256
+   },
+   "given": {
+    "discrete_kept": 0.1922,
+    "continuous_only": 0.1959
+   },
+   "single": {
+    "discrete_kept": 0.1887,
+    "continuous_only": 0.197
+   }
+  },
+  "student_performance_por": {
+   "columns": 11,
+   "continuous_columns": 0,
+   "joint": {
+    "discrete_kept": -0.0701
+   },
+   "given": {
+    "discrete_kept": -0.0352
+   },
+   "single": {
+    "discrete_kept": -0.0592
+   }
+  },
+  "superconductivity": {
+   "columns": 82,
+   "continuous_columns": 68,
+   "joint": {
+    "discrete_kept": 0.5405,
+    "continuous_only": 0.478
+   },
+   "given": {
+    "discrete_kept": 0.6864,
+    "continuous_only": 0.6377
+   },
+   "single": {
+    "discrete_kept": 0.8123,
+    "continuous_only": 0.7206
+   }
+  },
+  "video_transcoding": {
+   "columns": 13,
+   "continuous_columns": 8,
+   "joint": {
+    "discrete_kept": 1.9794,
+    "continuous_only": 1.6094
+   },
+   "given": {
+    "discrete_kept": 2.4458,
+    "continuous_only": 1.9572
+   },
+   "single": {
+    "discrete_kept": 2.4756,
+    "continuous_only": 1.9374
+   }
+  },
+  "wave_energy": {
+   "columns": 37,
+   "continuous_columns": 12,
+   "joint": {
+    "discrete_kept": 0.1423,
+    "continuous_only": 0.0845
+   },
+   "given": {
+    "discrete_kept": 0.1684,
+    "continuous_only": 0.1014
+   },
+   "single": {
+    "discrete_kept": 0.182,
+    "continuous_only": 0.1006
+   }
+  },
+  "white_wine": {
+   "columns": 12,
+   "continuous_columns": 7,
+   "joint": {
+    "discrete_kept": 0.0683,
+    "continuous_only": 0.0239
+   },
+   "given": {
+    "discrete_kept": 0.1483,
+    "continuous_only": 0.0494
+   },
+   "single": {
+    "discrete_kept": 0.2188,
+    "continuous_only": 0.0625
+   }
+  }
+ },
+ "overall": {
+  "joint": {
+   "median_30": 0.2984,
+   "mean_30": 0.5564,
+   "tabpfn_ahead": 29,
+   "median_23_discrete_kept": 0.2438,
+   "median_23_continuous_only": 0.1256
+  },
+  "given": {
+   "median_30": 0.3785,
+   "mean_30": 0.6963,
+   "tabpfn_ahead": 29,
+   "median_23_discrete_kept": 0.3583,
+   "median_23_continuous_only": 0.1959
+  },
+  "single": {
+   "median_30": 0.3694,
+   "mean_30": 0.735,
+   "tabpfn_ahead": 29,
+   "median_23_discrete_kept": 0.3407,
+   "median_23_continuous_only": 0.2182
+  }
+ },
+ "by_rows": {
+  "rows": [
+   32,
+   64,
+   128,
+   256
+  ],
+  "no_discrete_added": [
+   0.1294,
+   0.1242,
+   0.1278,
+   0.1428
+  ],
+  "discrete_added": [
+   0.2718,
+   0.3908,
+   0.5013,
+   0.4112
+  ],
+  "continuous_only": [
+   0.0937,
+   0.0926,
+   0.1353,
+   0.1565
+  ],
+  "tables": {
+   "no_discrete_added": [
+    "grid_stability",
+    "kin8nm",
+    "physiochemical_protein",
+    "pumadyn32nh",
+    "sarcos",
+    "space_ga"
+   ]
+  }
+ }
+}
