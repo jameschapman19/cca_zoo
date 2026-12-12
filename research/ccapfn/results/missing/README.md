@@ -45,5 +45,9 @@ the NaN mode costs and is consistent; the question for the GPU run is how much
 of refit's lead it recovers. Each of its scores is the exact conditional of
 one joint, so whatever it recovers comes with an order gap of zero.
 
+The anchored head's forward passes in these shards were not seeded (its body
+draws random column identities), so its scores are valid but not bit-for-bit
+reproducible; later runs seed each model per setting.
+
 Reproduce: `python summarise_missing.py shard0.json shard1.json shard2.json --out results/missing`,
 where each shard is `evaluate_missing.py`'s `evaluation.json` from one Kaggle CPU session.
