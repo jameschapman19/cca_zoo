@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING
 import copula
 import numpy as np
 import torch
+from joint import Bars, lattice, log_box
 from scipy.special import logsumexp
 from scipy.stats import multivariate_normal
 from sklearn.mixture import GaussianMixture
@@ -127,18 +128,49 @@ def _regressor() -> TabPFNRegressor:
 
 
 def tabpfn_log_density(
-    x: np.ndarray, y: np.ndarray, x_held: np.ndarray, y_held: np.ndarray
+    x: np.ndarray,
+    y: np.ndarray,
+    x_held: np.ndarray,
+    y_held: np.ndarray,
+    step: float = 0.0,
 ) -> np.ndarray:
-    """Log-density of y_held given x_held per row, from TabPFN fitted on (x, y)."""
+    """Log-density of y_held given x_held per row, from TabPFN fitted on (x, y).
+
+    With a lattice ``step``, the log probability of y_held's level instead: the
+    mass of TabPFN's full-support bar distribution half a step either side.
+    """
     regressor = _regressor().fit(x, y)
     out = regressor.predict(x_held, output_type="full")
-    target = torch.as_tensor(y_held, dtype=out["logits"].dtype)
-    return -out["criterion"](out["logits"], target).double().cpu().numpy()
+    if not step:
+        target = torch.as_tensor(y_held, dtype=out["logits"].dtype)
+        return -out["criterion"](out["logits"], target).double().cpu().numpy()
+    logits = out["logits"].double().cpu()
+    target = torch.as_tensor(y_held, dtype=torch.float64)
+    m = len(target)
+    bars = Bars(
+        torch.zeros(m, 1, dtype=torch.float64), torch.ones(m, 1, dtype=torch.float64),
+        torch.ones(m, 1, dtype=torch.bool), logits[:, None],
+        out["criterion"].borders.double().cpu(),
+    )  # fmt: skip
+    low = bars((target - step / 2).view(m, 1, 1))[0]
+    high = bars((target + step / 2).view(m, 1, 1))[0]
+    return log_box(low, high).view(m).numpy()
 
 
-def tabpfn(t: Table, width: int, g: np.random.Generator) -> dict[str, torch.Tensor]:
-    """Chained TabPFN v2 scores (b,) per query, one random order per task."""
+def tabpfn(
+    t: Table, width: int, g: np.random.Generator, discrete: bool = False
+) -> dict[str, torch.Tensor]:
+    """Chained TabPFN v2 scores (b,) per query, one random order per task.
+
+    With ``discrete``, columns the context shows on a lattice score level
+    probabilities, as the joint heads' do.
+    """
     rows = []
+    steps = (
+        lattice(t.context.double(), t.observed, t.columns).step
+        if discrete
+        else torch.zeros(t.columns.shape, dtype=torch.float64)
+    )
     for i in range(len(t.columns)):
         first, second = _views(t.columns[i], width)
         order = np.r_[g.permutation(first), g.permutation(second[:-1]), width]
@@ -149,8 +181,9 @@ def tabpfn(t: Table, width: int, g: np.random.Generator) -> dict[str, torch.Tens
         for k, column in enumerate(order):
             x = context[:, order[:k]] if k else noise[: len(context)]
             x_held = held[:, order[:k]] if k else noise[len(context) :]
+            step = float(steps[i, column])
             factors.append(
-                tabpfn_log_density(x, context[:, column], x_held, held[:, column])
+                tabpfn_log_density(x, context[:, column], x_held, held[:, column], step)
             )
         factors = np.stack(factors)
         terms = {

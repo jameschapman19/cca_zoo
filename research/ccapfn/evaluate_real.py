@@ -10,7 +10,12 @@ one column given all the others.
 Each table keeps its numeric columns that look continuous (at least 50 distinct
 values, none taking over 5% of rows), less those OpenML marks as ignored or row
 ids and any whose rank correlation with an earlier kept column exceeds 0.999
-(an exact copy makes the true density singular), standardised. A task draws a
+(an exact copy makes the true density singular), standardised. With
+``--discrete`` it keeps every numeric column with at least 3 values, none over
+half the rows: counts, ratings and rounded measurements too. Columns a task's
+context shows tying on a lattice are then scored as probabilities of their
+levels by every scorer, and the joint heads are compared with each other and
+chained TabPFN, the copula having no exact form for levels. A task draws a
 random subset of those columns, splits it into two views (2 to 4 columns each
 for width 4, 5 to 8 for width 8, as in training), and draws random context and
 held-out rows: 256 per task, or the first ``--held-out`` of them.
@@ -35,7 +40,7 @@ import numpy as np
 import pandas as pd
 import torch
 from evaluate_joint import load, queries, scores
-from joint import JointPFN
+from joint import JointPFN, with_lattice
 from masked import MaskedPFN
 from tabjoint import TabJoint
 
@@ -92,15 +97,21 @@ def fetch(cache: Path) -> dict[str, tuple[Path, set[str]]]:
     return found
 
 
-def continuous(frame: pd.DataFrame, ignored: set[str]) -> np.ndarray:
-    """The table's continuous-looking numeric columns, complete rows, standardised."""
+def continuous(
+    frame: pd.DataFrame, ignored: set[str], discrete: bool = False
+) -> np.ndarray:
+    """The table's numeric columns, complete rows, standardised.
+
+    Continuous-looking ones only, unless ``discrete``.
+    """
     numeric = frame.drop(columns=ignored & {*frame}).select_dtypes("number")
     numeric = numeric.loc[:, numeric.isna().mean() <= 0.1]
+    fewest, most = (3, 0.5) if discrete else (50, 0.05)
     keep = [
         c
         for c in numeric
-        if numeric[c].nunique() >= 50
-        and numeric[c].value_counts(normalize=True).iloc[0] <= 0.05
+        if numeric[c].nunique() >= fewest
+        and numeric[c].value_counts(normalize=True).iloc[0] <= most
     ]
     complete = numeric[keep].dropna()
     ranks = complete.rank().corr().abs().to_numpy()
@@ -154,14 +165,19 @@ def evaluate(
     held: int = HELD_OUT,
     baselines: dict[str, Callable] | None = None,
     device: torch.device = torch.device("cpu"),
+    discrete: bool = False,
 ) -> dict:
     """Mean log-likelihood per cell for every scorer, query, table, width and size.
 
     ``se`` holds the standard error over tasks of each scorer's lead over the
-    copula, and ``tasks`` every task's score, so runs on the same tasks can be
-    paired. ``baselines`` maps labels to scorers like density_baselines.mixture.
+    reference, the copula or with ``discrete`` the first scorer, and ``tasks``
+    every task's score, so runs on the same tasks can be paired. ``baselines``
+    maps labels to scorers like density_baselines.mixture.
     """
     baselines = baselines or {}
+    reference = next(iter((*models, *baselines))) if discrete else "copula"
+    assert not discrete or {*baselines} <= {"tabpfn"}, "only the chain scores levels"
+    flag = {"discrete": True} if discrete else {}
     results = {}
     for (name, data), width, rows in (
         (t, w, r) for t in tables.items() for w in WIDTHS for r in ROWS
@@ -171,12 +187,13 @@ def evaluate(
         seed = [sum(map(ord, name)), width, rows]
         t = tasks(data, width, rows, b, np.random.default_rng(seed), held)
         hidden = queries(t, width)
-        found = {k: [] for k in ("copula", *models, *baselines)}
+        found = {k: [] for k in ((), ("copula",))[not discrete] + (*models, *baselines)}
         for i in range(0, b, chunk):
             part = t[i : i + chunk]
             masks = {k: v[i : i + chunk] for k, v in hidden.items()}
-            fitted = copula.fit(part.context, part.observed.any(2), part.columns)
-            found["copula"].append(scores(fitted, part, masks))
+            if not discrete:
+                fitted = copula.fit(part.context, part.observed.any(2), part.columns)
+                found["copula"].append(scores(fitted, part, masks))
             on = part.to(device)
             on_masks = {k: v.to(device) for k, v in masks.items()}
             for label, model in models.items():
@@ -185,12 +202,14 @@ def evaluate(
                     int(np.random.default_rng(label_seed).integers(2**31))
                 )
                 joint = model(on.context, on.observed, on.columns, VIEWS)
+                if discrete:
+                    joint = with_lattice(joint, on.context, on.observed, on.columns)
                 found[label].append(
                     {k: v.cpu() for k, v in scores(joint, on, on_masks).items()}
                 )
             for label, scorer in baselines.items():
                 g = np.random.default_rng([*seed, i, sum(map(ord, label))])
-                found[label].append(scorer(part, width, g))
+                found[label].append(scorer(part, width, g, **flag))
         merged = {
             k: {q: torch.cat([f[q] for f in parts]) for q in parts[0]}
             for k, parts in found.items()
@@ -203,10 +222,11 @@ def evaluate(
             },
             "se": {
                 k: {
-                    q: float((v - merged["copula"][q]).std() / b**0.5)
+                    q: float((v - merged[reference][q]).std() / b**0.5)
                     for q, v in merged[k].items()
                 }
                 for k in (*models, *baselines)
+                if k != reference
             },
             "tasks": {
                 k: {q: [round(float(x), 5) for x in v] for q, v in value.items()}
@@ -239,6 +259,9 @@ def main() -> None:
     parser.add_argument(
         "--held-out", type=int, default=HELD_OUT, help="held-out rows per task"
     )
+    parser.add_argument(
+        "--discrete", action="store_true", help="keep and score discrete columns"
+    )
     args = parser.parse_args()
     device = torch.device(args.device)
     models = {
@@ -249,7 +272,7 @@ def main() -> None:
     shard, shards = map(int, args.shard.split("/"))
     found = sorted(fetch(Path(args.cache)).items())[shard::shards]
     for name, (path, ignored) in found:
-        data = continuous(pd.read_parquet(path), ignored)
+        data = continuous(pd.read_parquet(path), ignored, args.discrete)
         if data.shape[1] >= 2 * LOW[WIDTHS[0]]:
             assert len(data) >= ROWS[-1] + HELD_OUT, name
             tables[name] = data
@@ -258,8 +281,9 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     baselines = {k: getattr(density_baselines, k) for k in args.baseline}
     result = evaluate(
-        models, tables, args.tasks, args.chunk, args.held_out, baselines, device
-    )
+        models, tables, args.tasks, args.chunk, args.held_out, baselines, device,
+        args.discrete,
+    )  # fmt: skip
     (out / "evaluation.json").write_text(json.dumps(result, indent=1))
 
 
