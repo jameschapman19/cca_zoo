@@ -207,14 +207,16 @@ class Spline:
 
     def grid(self, column: int, reach: float) -> torch.Tensor:
         """Values x (b, G) of ``column`` reaching z = +-reach, dense in the bins."""
-        edges = torch.tensor([-EDGE, EDGE], dtype=self.mean.dtype)
+        edges = torch.tensor(
+            [-EDGE, EDGE], dtype=self.mean.dtype, device=self.mean.device
+        )
         z = ndtri(
             torch.stack([self.mass[:, column, 0], 1 - self.mass[:, column, -1]], 1)
         )
         slope = self.slope[:, column]
         lo = -EDGE - (reach + z[:, 0]).clamp_min(0) / slope[:, 0] - 1
         hi = EDGE + (reach - z[:, 1]).clamp_min(0) / slope[:, 1] + 1
-        u = torch.linspace(0, 1, 20000, dtype=lo.dtype)
+        u = torch.linspace(0, 1, 20000, dtype=lo.dtype, device=lo.device)
         s = torch.cat(
             [
                 lo[:, None] + (edges[0] - lo[:, None]) * u,
@@ -324,8 +326,8 @@ class Bars:
             scale = bar_width / HALF_NORMAL_MEDIAN
             share = (beyond / (2 * bar_mass)).clamp(max=0.5)
             reaches.append(-scale * torch.special.ndtri(share) + scale)
-        u = torch.linspace(0, 1, 20000, dtype=torch.float64)
-        steps = torch.linspace(0, 1, 5, dtype=torch.float64)[:-1]
+        u = torch.linspace(0, 1, 20000, dtype=torch.float64, device=borders.device)
+        steps = torch.linspace(0, 1, 5, dtype=torch.float64, device=borders.device)[:-1]
         inside = (borders[1:-2, None] + width[1:-1, None] * steps).flatten()
         s = torch.cat(
             [
@@ -496,7 +498,8 @@ class Joint:
         noise = self.noise.gather(1, k[..., None].expand(-1, -1, c))
         cov = loading @ loading.mT + torch.diag_embed(noise)
         alone = discrete[..., :, None] | discrete[..., None, :]  # independent
-        cov = torch.where(alone & ~torch.eye(c, dtype=torch.bool), 0.0, cov)
+        eye = torch.eye(c, dtype=torch.bool, device=cov.device)
+        cov = torch.where(alone & ~eye, 0.0, cov)
         exists = self.columns[:, None].expand(b, m, c)
         seen = shown | ~exists
         filled, spread = _condition(
@@ -505,7 +508,9 @@ class Joint:
         )  # fmt: skip
         unseen = (~seen).reshape(b * m, 1, c).to(z.dtype)
         chol = torch.linalg.cholesky(spread + torch.diag_embed(1 - unseen))
-        noise_draw = torch.randn(b * m, 1, c, 1, generator=g, dtype=z.dtype)
+        noise_draw = torch.randn(
+            b * m, 1, c, 1, generator=g, dtype=z.dtype, device=z.device
+        )
         drawn = (filled + (chol @ noise_draw)[..., 0] * unseen).view(b, m, c)
         new = self.invert(drawn)
         if self.lattice is not None:
@@ -720,7 +725,7 @@ class Powered:
     def grid(self, column: int, reach: float) -> torch.Tensor:
         """The inner grid for ``column``, mapped back to raw values."""
         inner = self.inner.grid(column, reach)
-        full = torch.zeros(*inner.shape, self.mean.shape[1], dtype=inner.dtype)
+        full = inner.new_zeros(*inner.shape, self.mean.shape[1])
         full[..., column] = inner
         return self.unmap(full)[..., column]
 

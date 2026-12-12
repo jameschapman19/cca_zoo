@@ -65,7 +65,9 @@ def shares(draws: torch.Tensor, context: torch.Tensor, holdout: torch.Tensor) ->
 
 
 @torch.no_grad()
-def evaluate(models: dict, tables: dict, tasks: int) -> dict:
+def evaluate(
+    models: dict, tables: dict, tasks: int, device: torch.device = torch.device("cpu")
+) -> dict:
     """The shares for every model and reference, per table and context size."""
     results = {}
     for name, data in tables.items():
@@ -89,11 +91,11 @@ def evaluate(models: dict, tables: dict, tasks: int) -> dict:
             draws["gaussian"] = (mean + white @ torch.linalg.cholesky(cov).mT) * exists
             for label, model in models.items():
                 torch.manual_seed(n)
-                joint = model(context, on, columns, VIEWS).double()
-                hidden = torch.zeros_like(on)
-                g_draw = torch.Generator().manual_seed(n)
-                drawn = joint.sample(context.double(), hidden, g_draw).float()
-                draws[label] = drawn * exists
+                ctx, seen = context.to(device), on.to(device)
+                joint = model(ctx, seen, columns.to(device), VIEWS).double()
+                g_draw = torch.Generator(device).manual_seed(n)
+                drawn = joint.sample(ctx.double(), torch.zeros_like(seen), g_draw)
+                draws[label] = drawn.float().cpu() * exists
             cell = {k: shares(v, context, holdout) for k, v in draws.items()}
             results[f"{name}/{n}"] = cell
             print(f"{name}/{n}", json.dumps(cell), flush=True)
@@ -107,9 +109,11 @@ def main() -> None:
     parser.add_argument("--tasks", type=int, default=8, help="tasks per table and size")
     parser.add_argument("--cache", default="openml_cache")
     parser.add_argument("--out", default="privacy")
+    parser.add_argument("--device", default="cpu", help="where the models run")
     args = parser.parse_args()
+    device = torch.device(args.device)
     models = {
-        label: load(Path(path)).eval()
+        label: load(Path(path)).to(device).eval()
         for label, path in (m.split("=", 1) for m in args.model)
     }
     tables = {
@@ -118,7 +122,7 @@ def main() -> None:
     }
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    result = evaluate(models, tables, args.tasks)
+    result = evaluate(models, tables, args.tasks, device)
     (out / "privacy.json").write_text(json.dumps(result, indent=1))
 
 
