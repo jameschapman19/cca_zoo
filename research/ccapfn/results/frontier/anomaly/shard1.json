@@ -1,0 +1,519 @@
+{
+ "QSAR_fish_toxicity": {
+  "auroc": {
+   "copula": 0.5871446488294314,
+   "kernel": 0.6172658862876255,
+   "causal": 0.6074623745819399,
+   "tabpfn_copula": 0.5836329431438128,
+   "tabpfn_kernel": 0.6325250836120402,
+   "tabpfn_chain": 0.6260451505016722,
+   "tabpfn_chain_orders": [
+    0.6260451505016722,
+    0.6279473244147158,
+    0.6273202341137124,
+    0.6252299331103679,
+    0.6291596989966555,
+    0.6324205685618729,
+    0.6293896321070234,
+    0.6274874581939799
+   ],
+   "tabpfn_chain_x2": 0.6277801003344481,
+   "tabpfn_chain_x4": 0.6279682274247491,
+   "tabpfn_chain_x8": 0.6295986622073578
+  },
+  "seconds": {
+   "copula": 0.34772906399999925,
+   "kernel": 0.2358069152500022,
+   "causal": 0.207089537249999,
+   "tabpfn_copula": 7.310896147125007,
+   "tabpfn_kernel": 6.008507243374993,
+   "tabpfn_chain": 107.18361442337499
+  },
+  "fits": {
+   "copula": 0,
+   "kernel": 0,
+   "causal": 0,
+   "tabpfn_copula": 4,
+   "tabpfn_kernel": 4,
+   "tabpfn_chain": 32
+  },
+  "agreement": {
+   "tabpfn_chain": {
+    "jaccard": 0.8014113317045393,
+    "spearman": 0.9781736509049143
+   }
+  },
+  "columns": 4,
+  "anomalies": 208
+ },
+ "diamonds": {
+  "auroc": {
+   "copula": 0.8588001672240804,
+   "kernel": 0.9302884615384616,
+   "causal": 0.9152801003344482,
+   "tabpfn_copula": 0.84435618729097,
+   "tabpfn_kernel": 0.8620610367892977,
+   "tabpfn_chain": 0.9508988294314382,
+   "tabpfn_chain_orders": [
+    0.9508988294314382,
+    0.9508779264214047,
+    0.9517140468227425,
+    0.9529682274247491,
+    0.9517140468227425,
+    0.9534280936454849,
+    0.9520484949832777,
+    0.9518185618729097
+   ],
+   "tabpfn_chain_x2": 0.9510660535117057,
+   "tabpfn_chain_x4": 0.95127508361204,
+   "tabpfn_chain_x8": 0.9514005016722408
+  },
+  "seconds": {
+   "copula": 0.34032461050000506,
+   "kernel": 0.2168766447499877,
+   "causal": 0.20283561737500122,
+   "tabpfn_copula": 8.8340939805,
+   "tabpfn_kernel": 8.936866633875013,
+   "tabpfn_chain": 200.359389672
+  },
+  "fits": {
+   "copula": 0,
+   "kernel": 0,
+   "causal": 0,
+   "tabpfn_copula": 6,
+   "tabpfn_kernel": 6,
+   "tabpfn_chain": 48
+  },
+  "agreement": {
+   "tabpfn_chain": {
+    "jaccard": 0.9289705345739827,
+    "spearman": 0.9852168560760879
+   }
+  },
+  "columns": 6,
+  "anomalies": 208
+ },
+ "fifa": {
+  "auroc": {
+   "copula": 0.7,
+   "kernel": 0.7128344481605351,
+   "causal": 0.7107859531772576,
+   "tabpfn_copula": 0.7002508361204014,
+   "tabpfn_kernel": 0.7132943143812709,
+   "tabpfn_chain": 0.7191053511705685,
+   "tabpfn_chain_orders": [
+    0.7191053511705685,
+    0.7243729096989966,
+    0.7186245819397994,
+    0.7197324414715719,
+    0.7215928093645485,
+    0.7196070234113713,
+    0.7248954849498328,
+    0.7210284280936454
+   ],
+   "tabpfn_chain_x2": 0.7227215719063544,
+   "tabpfn_chain_x4": 0.7213210702341137,
+   "tabpfn_chain_x8": 0.7223035117056857
+  },
+  "seconds": {
+   "copula": 0.4568412267499866,
+   "kernel": 0.218723733874981,
+   "causal": 0.20952420424998763,
+   "tabpfn_copula": 12.459799505499973,
+   "tabpfn_kernel": 12.448461552624963,
+   "tabpfn_chain": 316.08710036962503
+  },
+  "fits": {
+   "copula": 0,
+   "kernel": 0,
+   "causal": 0,
+   "tabpfn_copula": 8,
+   "tabpfn_kernel": 8,
+   "tabpfn_chain": 64
+  },
+  "agreement": {
+   "tabpfn_chain": {
+    "jaccard": 0.8068197842494431,
+    "spearman": 0.9819631080788346
+   }
+  },
+  "columns": 8,
+  "anomalies": 208
+ },
+ "grid_stability": {
+  "auroc": {
+   "copula": 0.6001881270903011,
+   "kernel": 0.5969899665551839,
+   "causal": 0.5986204013377927,
+   "tabpfn_copula": 0.5964673913043478,
+   "tabpfn_kernel": 0.6021948160535118,
+   "tabpfn_chain": 0.6391304347826088,
+   "tabpfn_chain_orders": [
+    0.6391304347826088,
+    0.6381270903010033,
+    0.6312918060200668,
+    0.6333612040133779,
+    0.6289715719063544,
+    0.6390677257525084,
+    0.6342182274247491,
+    0.6307692307692307
+   ],
+   "tabpfn_chain_x2": 0.640321906354515,
+   "tabpfn_chain_x4": 0.6379180602006689,
+   "tabpfn_chain_x8": 0.6372909698996656
+  },
+  "seconds": {
+   "copula": 0.4606778365000537,
+   "kernel": 0.22651676875000248,
+   "causal": 0.2013425297500362,
+   "tabpfn_copula": 12.181176377500037,
+   "tabpfn_kernel": 13.09252666687496,
+   "tabpfn_chain": 313.1032779028749
+  },
+  "fits": {
+   "copula": 0,
+   "kernel": 0,
+   "causal": 0,
+   "tabpfn_copula": 8,
+   "tabpfn_kernel": 8,
+   "tabpfn_chain": 64
+  },
+  "agreement": {
+   "tabpfn_chain": {
+    "jaccard": 0.7135970242904973,
+    "spearman": 0.8912003362264164
+   }
+  },
+  "columns": 8,
+  "anomalies": 208
+ },
+ "kin8nm": {
+  "auroc": {
+   "copula": 0.5147993311036789,
+   "kernel": 0.5253135451505017,
+   "causal": 0.5184364548494983,
+   "tabpfn_copula": 0.49207775919732444,
+   "tabpfn_kernel": 0.5090510033444816,
+   "tabpfn_chain": 0.5173285953177258,
+   "tabpfn_chain_orders": [
+    0.5173285953177258,
+    0.5281354515050167,
+    0.5154891304347826,
+    0.5135869565217391,
+    0.5119147157190636,
+    0.5133570234113712,
+    0.5155936454849499,
+    0.5128344481605351
+   ],
+   "tabpfn_chain_x2": 0.5222826086956522,
+   "tabpfn_chain_x4": 0.5202341137123746,
+   "tabpfn_chain_x8": 0.5173913043478261
+  },
+  "seconds": {
+   "copula": 0.3667853921249389,
+   "kernel": 0.22356938800021453,
+   "causal": 0.209139905874963,
+   "tabpfn_copula": 11.624620509750002,
+   "tabpfn_kernel": 11.842615842250098,
+   "tabpfn_chain": 313.043280008
+  },
+  "fits": {
+   "copula": 0,
+   "kernel": 0,
+   "causal": 0,
+   "tabpfn_copula": 8,
+   "tabpfn_kernel": 8,
+   "tabpfn_chain": 64
+  },
+  "agreement": {
+   "tabpfn_chain": {
+    "jaccard": 0.6923310847432814,
+    "spearman": 0.9198530720958128
+   }
+  },
+  "columns": 8,
+  "anomalies": 208
+ },
+ "miami_housing": {
+  "auroc": {
+   "copula": 0.7010033444816054,
+   "kernel": 0.843561872909699,
+   "causal": 0.7866011705685619,
+   "tabpfn_copula": 0.6670568561872909,
+   "tabpfn_kernel": 0.7986831103678931,
+   "tabpfn_chain": 0.881061872909699,
+   "tabpfn_chain_orders": [
+    0.881061872909699,
+    0.8935409698996655,
+    0.8920150501672242,
+    0.8874372909698997,
+    0.8896530100334449,
+    0.8883988294314381,
+    0.8902801003344482,
+    0.890510033444816
+   ],
+   "tabpfn_chain_x2": 0.8883988294314381,
+   "tabpfn_chain_x4": 0.8881479933110368,
+   "tabpfn_chain_x8": 0.8896112040133779
+  },
+  "seconds": {
+   "copula": 0.45253850125004647,
+   "kernel": 0.2167935572499573,
+   "causal": 0.20787734987493423,
+   "tabpfn_copula": 11.725237176124892,
+   "tabpfn_kernel": 12.03652067112489,
+   "tabpfn_chain": 311.350008611
+  },
+  "fits": {
+   "copula": 0,
+   "kernel": 0,
+   "causal": 0,
+   "tabpfn_copula": 8,
+   "tabpfn_kernel": 8,
+   "tabpfn_chain": 64
+  },
+  "agreement": {
+   "tabpfn_chain": {
+    "jaccard": 0.7696141390785984,
+    "spearman": 0.9482183442139014
+   }
+  },
+  "columns": 8,
+  "anomalies": 208
+ },
+ "physiochemical_protein": {
+  "auroc": {
+   "copula": 0.725334448160535,
+   "kernel": 0.7539297658862876,
+   "causal": 0.7437709030100335,
+   "tabpfn_copula": 0.7351797658862876,
+   "tabpfn_kernel": 0.7502717391304348,
+   "tabpfn_chain": 0.7679556856187291,
+   "tabpfn_chain_orders": [
+    0.7679556856187291,
+    0.7710911371237459,
+    0.7706521739130434,
+    0.7724080267558529,
+    0.7691889632107024,
+    0.7709448160535117,
+    0.7696697324414716,
+    0.769168060200669
+   ],
+   "tabpfn_chain_x2": 0.7684573578595317,
+   "tabpfn_chain_x4": 0.7695025083612039,
+   "tabpfn_chain_x8": 0.7688963210702341
+  },
+  "seconds": {
+   "copula": 0.3635327433751172,
+   "kernel": 0.22243471699994188,
+   "causal": 0.20501053649991263,
+   "tabpfn_copula": 11.597402074874935,
+   "tabpfn_kernel": 11.672084782125012,
+   "tabpfn_chain": 315.34379833925027
+  },
+  "fits": {
+   "copula": 0,
+   "kernel": 0,
+   "causal": 0,
+   "tabpfn_copula": 8,
+   "tabpfn_kernel": 8,
+   "tabpfn_chain": 64
+  },
+  "agreement": {
+   "tabpfn_chain": {
+    "jaccard": 0.8803639051946942,
+    "spearman": 0.9884399785266732
+   }
+  },
+  "columns": 8,
+  "anomalies": 208
+ },
+ "red_wine": {
+  "auroc": {
+   "copula": 0.5624790969899666,
+   "kernel": 0.5678093645484951,
+   "causal": 0.5781354515050168,
+   "tabpfn_copula": 0.5686454849498328,
+   "tabpfn_kernel": 0.5910953177257525,
+   "tabpfn_chain": 0.5950877926421405,
+   "tabpfn_chain_orders": [
+    0.5950877926421405,
+    0.5930602006688963,
+    0.5919314381270904,
+    0.5920777591973244,
+    0.5941889632107024,
+    0.5931020066889632,
+    0.5899247491638796,
+    0.5919523411371237
+   ],
+   "tabpfn_chain_x2": 0.5943770903010033,
+   "tabpfn_chain_x4": 0.5927257525083612,
+   "tabpfn_chain_x8": 0.5919523411371237
+  },
+  "seconds": {
+   "copula": 0.3569748080003592,
+   "kernel": 0.2178528827498667,
+   "causal": 0.208741384500172,
+   "tabpfn_copula": 10.099857066875302,
+   "tabpfn_kernel": 10.270173368000087,
+   "tabpfn_chain": 250.4849860986251
+  },
+  "fits": {
+   "copula": 0,
+   "kernel": 0,
+   "causal": 0,
+   "tabpfn_copula": 7,
+   "tabpfn_kernel": 7,
+   "tabpfn_chain": 56
+  },
+  "agreement": {
+   "tabpfn_chain": {
+    "jaccard": 0.8241505577867656,
+    "spearman": 0.9844761335954614
+   }
+  },
+  "columns": 7,
+  "anomalies": 208
+ },
+ "space_ga": {
+  "auroc": {
+   "copula": 0.7800376254180601,
+   "kernel": 0.7935618729096989,
+   "causal": 0.7878135451505017,
+   "tabpfn_copula": 0.7798494983277592,
+   "tabpfn_kernel": 0.8074832775919731,
+   "tabpfn_chain": 0.8275710702341137,
+   "tabpfn_chain_orders": [
+    0.8275710702341137,
+    0.8265677257525084,
+    0.8256897993311038,
+    0.8220944816053513,
+    0.8247491638795987,
+    0.8281981605351171,
+    0.8262959866220736,
+    0.8275083612040133
+   ],
+   "tabpfn_chain_x2": 0.8273411371237459,
+   "tabpfn_chain_x4": 0.8259824414715718,
+   "tabpfn_chain_x8": 0.8268603678929766
+  },
+  "seconds": {
+   "copula": 0.3508332366250215,
+   "kernel": 0.21419197937530043,
+   "causal": 0.20043040449991167,
+   "tabpfn_copula": 10.062634686124966,
+   "tabpfn_kernel": 10.261300941000172,
+   "tabpfn_chain": 249.8571397931246
+  },
+  "fits": {
+   "copula": 0,
+   "kernel": 0,
+   "causal": 0,
+   "tabpfn_copula": 7,
+   "tabpfn_kernel": 7,
+   "tabpfn_chain": 56
+  },
+  "agreement": {
+   "tabpfn_chain": {
+    "jaccard": 0.8187333204431815,
+    "spearman": 0.9732923264150016
+   }
+  },
+  "columns": 7,
+  "anomalies": 208
+ },
+ "superconductivity": {
+  "auroc": {
+   "copula": 0.5748118729096989,
+   "kernel": 0.6772784280936455,
+   "causal": 0.6289715719063544,
+   "tabpfn_copula": 0.5386705685618729,
+   "tabpfn_kernel": 0.614611204013378,
+   "tabpfn_chain": 0.6761705685618729,
+   "tabpfn_chain_orders": [
+    0.6761705685618729,
+    0.678386287625418,
+    0.676316889632107,
+    0.6814172240802676,
+    0.6641095317725751,
+    0.6848244147157191,
+    0.674623745819398,
+    0.6853469899665552
+   ],
+   "tabpfn_chain_x2": 0.670673076923077,
+   "tabpfn_chain_x4": 0.6682483277591973,
+   "tabpfn_chain_x8": 0.6598453177257525
+  },
+  "seconds": {
+   "copula": 0.3657498333750482,
+   "kernel": 0.21900863387463687,
+   "causal": 0.20273329925021244,
+   "tabpfn_copula": 11.798121204999916,
+   "tabpfn_kernel": 11.883021616499718,
+   "tabpfn_chain": 315.19195817887476
+  },
+  "fits": {
+   "copula": 0,
+   "kernel": 0,
+   "causal": 0,
+   "tabpfn_copula": 8,
+   "tabpfn_kernel": 8,
+   "tabpfn_chain": 64
+  },
+  "agreement": {
+   "tabpfn_chain": {
+    "jaccard": 0.658485325059873,
+    "spearman": 0.9751447393159597
+   }
+  },
+  "columns": 8,
+  "anomalies": 208
+ },
+ "wave_energy": {
+  "auroc": {
+   "copula": 0.5329013377926421,
+   "kernel": 0.5291178929765886,
+   "causal": 0.5398202341137124,
+   "tabpfn_copula": 0.5483486622073579,
+   "tabpfn_kernel": 0.5589464882943144,
+   "tabpfn_chain": 0.5700250836120402,
+   "tabpfn_chain_orders": [
+    0.5700250836120402,
+    0.5695861204013377,
+    0.5681647157190636,
+    0.5629807692307693,
+    0.5707148829431439,
+    0.5580058528428093,
+    0.5646739130434782,
+    0.5588628762541806
+   ],
+   "tabpfn_chain_x2": 0.5701086956521739,
+   "tabpfn_chain_x4": 0.5669105351170568,
+   "tabpfn_chain_x8": 0.5639841137123747
+  },
+  "seconds": {
+   "copula": 0.46903196262519486,
+   "kernel": 0.22632931274984003,
+   "causal": 0.2061680801248258,
+   "tabpfn_copula": 11.998178990374981,
+   "tabpfn_kernel": 12.183737051750086,
+   "tabpfn_chain": 315.02435170524996
+  },
+  "fits": {
+   "copula": 0,
+   "kernel": 0,
+   "causal": 0,
+   "tabpfn_copula": 8,
+   "tabpfn_kernel": 8,
+   "tabpfn_chain": 64
+  },
+  "agreement": {
+   "tabpfn_chain": {
+    "jaccard": 0.7374804187181722,
+    "spearman": 0.9661404390306705
+   }
+  },
+  "columns": 8,
+  "anomalies": 208
+ }
+}

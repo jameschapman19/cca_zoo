@@ -16,8 +16,8 @@ import numpy as np
 HERE = Path(__file__).parent / "mi"
 KINDS = {"linear": "#2F6DB5", "monotone": "#2E8B57", "flow": "#B4541A"}
 LABELS = {  # estimator: label, in plot order
-    "tabjoint_frozen_single": "TabJoint (frozen)",
-    "tabjoint_tuned_single": "TabJoint (fine-tuned)",
+    "tabjoint_x4": "TabJoint, 4 passes",
+    "tabjoint": "TabJoint",
     "kernel": "our kernel head (own body)",
     "causal": "our anchored head (own body)",
     "tabpfn_kernel": "TabPFN marginals + kernel",
@@ -101,22 +101,30 @@ def plot(cells: dict, result: dict) -> None:
     left.set_xlim(0, None)
     left.set_title("Error against the truth, all context sizes", loc="left",
                    color=INK, fontsize=12)  # fmt: skip
-    left.legend(frameon=False, loc="lower right", fontsize=10)
 
     top = 0.0
     for kind, colour in KINDS.items():
         for key, tasks in cells.items():
             if key.startswith(kind + "/") and "tabpfn_chain_12" in tasks:
                 a, b = tasks["tabpfn_chain_12"], tasks["tabpfn_chain_21"]
-                right.scatter(a, b, s=24, color=colour, alpha=0.7, lw=0)
+                right.scatter(
+                    a,
+                    b,
+                    s=24,
+                    color=colour,
+                    alpha=0.7,
+                    lw=0,
+                    label=kind if key.endswith("/32") else None,
+                )
                 top = max(top, *a, *b)
     right.plot([0, top], [0, top], color=INK, lw=1.5)
+    right.legend(frameon=False, loc="upper left", fontsize=10)
     right.annotate("every joint lies on this line", (top * 0.55, top * 0.55),
                    xytext=(-6, 10), textcoords="offset points", rotation=38,
                    fontsize=10, color=INK, ha="center")  # fmt: skip
     right.set_xlabel("chained TabPFN, view 2 given view 1: I(X1; X2)", color=INK)
     right.set_ylabel("view 1 given view 2: I(X2; X1)", color=INK)
-    right.set_title("The chain's two directions disagree", loc="left",
+    right.set_title("The chain's two directions differ by 0.02 to 0.08", loc="left",
                     color=INK, fontsize=12)  # fmt: skip
     for ax in (left, right):
         ax.spines[["top", "right"]].set_visible(False)
