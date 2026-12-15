@@ -1,0 +1,827 @@
+{
+ "real": {
+  "median": {
+   "before (first GPU run)": {
+    "joint": {
+     "median": 0.0739,
+     "iqr": [
+      0.0203,
+      0.2461
+     ]
+    },
+    "given": {
+     "median": 0.1081,
+     "iqr": [
+      0.039,
+      0.3802
+     ]
+    },
+    "single": {
+     "median": 0.1507,
+     "iqr": [
+      0.0495,
+      0.5574
+     ]
+    }
+   },
+   "before, one pass": {
+    "joint": {
+     "median": 0.0736,
+     "iqr": [
+      0.0233,
+      0.264
+     ]
+    },
+    "given": {
+     "median": 0.1096,
+     "iqr": [
+      0.0438,
+      0.4162
+     ]
+    },
+    "single": {
+     "median": 0.1503,
+     "iqr": [
+      0.0591,
+      0.5921
+     ]
+    }
+   },
+   "control, 4-member ensemble": {
+    "joint": {
+     "median": 0.068,
+     "iqr": [
+      0.0185,
+      0.2398
+     ]
+    },
+    "given": {
+     "median": 0.0988,
+     "iqr": [
+      0.0366,
+      0.373
+     ]
+    },
+    "single": {
+     "median": 0.135,
+     "iqr": [
+      0.0477,
+      0.5291
+     ]
+    }
+   },
+   "control, one pass": {
+    "joint": {
+     "median": 0.068,
+     "iqr": [
+      0.022,
+      0.2529
+     ]
+    },
+    "given": {
+     "median": 0.0987,
+     "iqr": [
+      0.042,
+      0.4021
+     ]
+    },
+    "single": {
+     "median": 0.1346,
+     "iqr": [
+      0.0572,
+      0.5493
+     ]
+    }
+   },
+   "control at 60 min": {
+    "joint": {
+     "median": 0.083,
+     "iqr": [
+      0.0246,
+      0.2683
+     ]
+    },
+    "given": {
+     "median": 0.1255,
+     "iqr": [
+      0.0448,
+      0.4271
+     ]
+    },
+    "single": {
+     "median": 0.1803,
+     "iqr": [
+      0.0585,
+      0.5914
+     ]
+    }
+   },
+   "control at 180 min": {
+    "joint": {
+     "median": 0.0857,
+     "iqr": [
+      0.0233,
+      0.2657
+     ]
+    },
+    "given": {
+     "median": 0.1318,
+     "iqr": [
+      0.044,
+      0.425
+     ]
+    },
+    "single": {
+     "median": 0.1895,
+     "iqr": [
+      0.0597,
+      0.5822
+     ]
+    }
+   },
+   "realistic, 4-member ensemble": {
+    "joint": {
+     "median": 0.0736,
+     "iqr": [
+      0.0198,
+      0.2446
+     ]
+    },
+    "given": {
+     "median": 0.1076,
+     "iqr": [
+      0.0408,
+      0.377
+     ]
+    },
+    "single": {
+     "median": 0.147,
+     "iqr": [
+      0.0535,
+      0.5449
+     ]
+    }
+   },
+   "realistic, one pass": {
+    "joint": {
+     "median": 0.0733,
+     "iqr": [
+      0.0239,
+      0.2626
+     ]
+    },
+    "given": {
+     "median": 0.1111,
+     "iqr": [
+      0.047,
+      0.413
+     ]
+    },
+    "single": {
+     "median": 0.1467,
+     "iqr": [
+      0.0679,
+      0.5636
+     ]
+    }
+   },
+   "realistic at 60 min": {
+    "joint": {
+     "median": 0.0724,
+     "iqr": [
+      0.0254,
+      0.2695
+     ]
+    },
+    "given": {
+     "median": 0.1031,
+     "iqr": [
+      0.0455,
+      0.429
+     ]
+    },
+    "single": {
+     "median": 0.1437,
+     "iqr": [
+      0.0607,
+      0.6163
+     ]
+    }
+   },
+   "realistic at 180 min": {
+    "joint": {
+     "median": 0.0726,
+     "iqr": [
+      0.0257,
+      0.2733
+     ]
+    },
+    "given": {
+     "median": 0.1235,
+     "iqr": [
+      0.0485,
+      0.4229
+     ]
+    },
+    "single": {
+     "median": 0.1418,
+     "iqr": [
+      0.0655,
+      0.5983
+     ]
+    }
+   }
+  },
+  "tables": {
+   "before (first GPU run)": {
+    "Moneyball": 0.0154,
+    "QSAR_fish_toxicity": 0.0085,
+    "abalone": 0.0479,
+    "california_housing": 0.124,
+    "cpu_activity": 0.0534,
+    "diamonds": 0.306,
+    "fifa": 0.0739,
+    "forest_fires": 0.3297,
+    "geographical_origin_of_music": 0.0151,
+    "grid_stability": 0.1381,
+    "kin8nm": 0.013,
+    "kings_county": 0.1767,
+    "miami_housing": 0.4671,
+    "naval_propulsion_plant": 0.3483,
+    "physiochemical_protein": 0.1893,
+    "pumadyn32nh": 0.0161,
+    "red_wine": 0.0124,
+    "sarcos": 0.1057,
+    "space_ga": 0.0664,
+    "superconductivity": 0.3029,
+    "video_transcoding": 1.0025,
+    "wave_energy": 0.0306,
+    "white_wine": 0.0245
+   },
+   "before, one pass": {
+    "Moneyball": 0.0158,
+    "QSAR_fish_toxicity": 0.0081,
+    "abalone": 0.0538,
+    "california_housing": 0.1459,
+    "cpu_activity": 0.0651,
+    "diamonds": 0.3129,
+    "fifa": 0.0736,
+    "forest_fires": 0.3356,
+    "geographical_origin_of_music": 0.0221,
+    "grid_stability": 0.1376,
+    "kin8nm": 0.0127,
+    "kings_county": 0.1889,
+    "miami_housing": 0.4751,
+    "naval_propulsion_plant": 0.4373,
+    "physiochemical_protein": 0.2151,
+    "pumadyn32nh": 0.0156,
+    "red_wine": 0.0124,
+    "sarcos": 0.1098,
+    "space_ga": 0.0682,
+    "superconductivity": 0.3246,
+    "video_transcoding": 1.1312,
+    "wave_energy": 0.0343,
+    "white_wine": 0.0245
+   },
+   "control, 4-member ensemble": {
+    "Moneyball": 0.0058,
+    "QSAR_fish_toxicity": 0.0058,
+    "abalone": 0.0429,
+    "california_housing": 0.1197,
+    "cpu_activity": 0.0484,
+    "diamonds": 0.3023,
+    "fifa": 0.068,
+    "forest_fires": 0.295,
+    "geographical_origin_of_music": 0.0144,
+    "grid_stability": 0.1376,
+    "kin8nm": 0.011,
+    "kings_county": 0.1697,
+    "miami_housing": 0.4475,
+    "naval_propulsion_plant": 0.327,
+    "physiochemical_protein": 0.1846,
+    "pumadyn32nh": 0.0114,
+    "red_wine": 0.0116,
+    "sarcos": 0.1,
+    "space_ga": 0.0568,
+    "superconductivity": 0.2959,
+    "video_transcoding": 0.9469,
+    "wave_energy": 0.0289,
+    "white_wine": 0.0226
+   },
+   "control, one pass": {
+    "Moneyball": 0.0057,
+    "QSAR_fish_toxicity": 0.0054,
+    "abalone": 0.0485,
+    "california_housing": 0.14,
+    "cpu_activity": 0.0598,
+    "diamonds": 0.3175,
+    "fifa": 0.068,
+    "forest_fires": 0.297,
+    "geographical_origin_of_music": 0.0209,
+    "grid_stability": 0.1373,
+    "kin8nm": 0.0108,
+    "kings_county": 0.1817,
+    "miami_housing": 0.456,
+    "naval_propulsion_plant": 0.4157,
+    "physiochemical_protein": 0.2088,
+    "pumadyn32nh": 0.0107,
+    "red_wine": 0.0119,
+    "sarcos": 0.1036,
+    "space_ga": 0.0574,
+    "superconductivity": 0.318,
+    "video_transcoding": 1.0496,
+    "wave_energy": 0.0328,
+    "white_wine": 0.023
+   },
+   "control at 60 min": {
+    "Moneyball": 0.0211,
+    "QSAR_fish_toxicity": 0.0097,
+    "abalone": 0.0675,
+    "california_housing": 0.1518,
+    "cpu_activity": 0.0671,
+    "diamonds": 0.383,
+    "fifa": 0.083,
+    "forest_fires": 0.313,
+    "geographical_origin_of_music": 0.0234,
+    "grid_stability": 0.1402,
+    "kin8nm": 0.0158,
+    "kings_county": 0.1878,
+    "miami_housing": 0.4758,
+    "naval_propulsion_plant": 0.4398,
+    "physiochemical_protein": 0.2236,
+    "pumadyn32nh": 0.0224,
+    "red_wine": 0.0139,
+    "sarcos": 0.1157,
+    "space_ga": 0.0748,
+    "superconductivity": 0.3365,
+    "video_transcoding": 1.1047,
+    "wave_energy": 0.0376,
+    "white_wine": 0.0258
+   },
+   "control at 180 min": {
+    "Moneyball": 0.0156,
+    "QSAR_fish_toxicity": 0.0063,
+    "abalone": 0.0572,
+    "california_housing": 0.1498,
+    "cpu_activity": 0.0613,
+    "diamonds": 0.36,
+    "fifa": 0.0857,
+    "forest_fires": 0.3134,
+    "geographical_origin_of_music": 0.0221,
+    "grid_stability": 0.1373,
+    "kin8nm": 0.0121,
+    "kings_county": 0.1869,
+    "miami_housing": 0.4655,
+    "naval_propulsion_plant": 0.4213,
+    "physiochemical_protein": 0.218,
+    "pumadyn32nh": 0.0132,
+    "red_wine": 0.0109,
+    "sarcos": 0.114,
+    "space_ga": 0.0676,
+    "superconductivity": 0.33,
+    "video_transcoding": 1.0761,
+    "wave_energy": 0.0337,
+    "white_wine": 0.0245
+   },
+   "realistic, 4-member ensemble": {
+    "Moneyball": 0.0137,
+    "QSAR_fish_toxicity": 0.0056,
+    "abalone": 0.0474,
+    "california_housing": 0.1236,
+    "cpu_activity": 0.0515,
+    "diamonds": 0.3221,
+    "fifa": 0.0736,
+    "forest_fires": 0.3107,
+    "geographical_origin_of_music": 0.0151,
+    "grid_stability": 0.1443,
+    "kin8nm": 0.0066,
+    "kings_county": 0.173,
+    "miami_housing": 0.4594,
+    "naval_propulsion_plant": 0.3387,
+    "physiochemical_protein": 0.1891,
+    "pumadyn32nh": -0.0007,
+    "red_wine": 0.0105,
+    "sarcos": 0.1045,
+    "space_ga": 0.0653,
+    "superconductivity": 0.3001,
+    "video_transcoding": 0.9719,
+    "wave_energy": 0.038,
+    "white_wine": 0.0245
+   },
+   "realistic, one pass": {
+    "Moneyball": 0.0136,
+    "QSAR_fish_toxicity": 0.006,
+    "abalone": 0.0532,
+    "california_housing": 0.1475,
+    "cpu_activity": 0.0648,
+    "diamonds": 0.3403,
+    "fifa": 0.0733,
+    "forest_fires": 0.3109,
+    "geographical_origin_of_music": 0.0227,
+    "grid_stability": 0.1429,
+    "kin8nm": 0.0065,
+    "kings_county": 0.1852,
+    "miami_housing": 0.468,
+    "naval_propulsion_plant": 0.4251,
+    "physiochemical_protein": 0.2144,
+    "pumadyn32nh": -0.0015,
+    "red_wine": 0.0121,
+    "sarcos": 0.1087,
+    "space_ga": 0.0675,
+    "superconductivity": 0.3224,
+    "video_transcoding": 1.0854,
+    "wave_energy": 0.0434,
+    "white_wine": 0.0251
+   },
+   "realistic at 60 min": {
+    "Moneyball": 0.021,
+    "QSAR_fish_toxicity": 0.0121,
+    "abalone": 0.0567,
+    "california_housing": 0.1418,
+    "cpu_activity": 0.0678,
+    "diamonds": 0.3237,
+    "fifa": 0.0724,
+    "forest_fires": 0.3525,
+    "geographical_origin_of_music": 0.0239,
+    "grid_stability": 0.1419,
+    "kin8nm": 0.0087,
+    "kings_county": 0.1906,
+    "miami_housing": 0.4923,
+    "naval_propulsion_plant": 0.4979,
+    "physiochemical_protein": 0.2153,
+    "pumadyn32nh": 0.0055,
+    "red_wine": 0.0144,
+    "sarcos": 0.1152,
+    "space_ga": 0.0625,
+    "superconductivity": 0.3364,
+    "video_transcoding": 1.1716,
+    "wave_energy": 0.0344,
+    "white_wine": 0.0269
+   },
+   "realistic at 180 min": {
+    "Moneyball": 0.0053,
+    "QSAR_fish_toxicity": 0.0151,
+    "abalone": 0.0572,
+    "california_housing": 0.1427,
+    "cpu_activity": 0.0667,
+    "diamonds": 0.342,
+    "fifa": 0.07,
+    "forest_fires": 0.3371,
+    "geographical_origin_of_music": 0.0239,
+    "grid_stability": 0.1467,
+    "kin8nm": 0.0064,
+    "kings_county": 0.1871,
+    "miami_housing": 0.4744,
+    "naval_propulsion_plant": 0.4468,
+    "physiochemical_protein": 0.22,
+    "pumadyn32nh": 0.0003,
+    "red_wine": 0.0173,
+    "sarcos": 0.1176,
+    "space_ga": 0.0726,
+    "superconductivity": 0.3267,
+    "video_transcoding": 1.0933,
+    "wave_energy": 0.0403,
+    "white_wine": 0.0276
+   }
+  },
+  "primary": {
+   "control": 0.068,
+   "realistic": 0.0736,
+   "realistic wins tables": 4,
+   "tables": 23,
+   "median per-table gain": -0.0045,
+   "verdict": "no win"
+  },
+  "hard tables": {
+   "video_transcoding": {
+    "before (first GPU run)": 1.0025,
+    "control, 4-member ensemble": 0.9469,
+    "realistic, 4-member ensemble": 0.9719
+   },
+   "miami_housing": {
+    "before (first GPU run)": 0.4671,
+    "control, 4-member ensemble": 0.4475,
+    "realistic, 4-member ensemble": 0.4594
+   },
+   "naval_propulsion_plant": {
+    "before (first GPU run)": 0.3483,
+    "control, 4-member ensemble": 0.327,
+    "realistic, 4-member ensemble": 0.3387
+   },
+   "forest_fires": {
+    "before (first GPU run)": 0.3297,
+    "control, 4-member ensemble": 0.295,
+    "realistic, 4-member ensemble": 0.3107
+   },
+   "diamonds": {
+    "before (first GPU run)": 0.306,
+    "control, 4-member ensemble": 0.3023,
+    "realistic, 4-member ensemble": 0.3221
+   },
+   "superconductivity": {
+    "before (first GPU run)": 0.3029,
+    "control, 4-member ensemble": 0.2959,
+    "realistic, 4-member ensemble": 0.3001
+   }
+  },
+  "within 0.05": {
+   "control": 10,
+   "realistic": 9
+  }
+ },
+ "discrete": {
+  "median": {
+   "before (first GPU run)": {
+    "joint": {
+     "median": 0.1621,
+     "iqr": [
+      0.0608,
+      0.3226
+     ]
+    },
+    "given": {
+     "median": 0.2675,
+     "iqr": [
+      0.0687,
+      0.5453
+     ]
+    },
+    "single": {
+     "median": 0.3179,
+     "iqr": [
+      0.0803,
+      0.615
+     ]
+    }
+   },
+   "control": {
+    "joint": {
+     "median": 0.16,
+     "iqr": [
+      0.0557,
+      0.314
+     ]
+    },
+    "given": {
+     "median": 0.2697,
+     "iqr": [
+      0.0618,
+      0.5174
+     ]
+    },
+    "single": {
+     "median": 0.3071,
+     "iqr": [
+      0.0743,
+      0.5849
+     ]
+    }
+   },
+   "realistic": {
+    "joint": {
+     "median": 0.165,
+     "iqr": [
+      0.0615,
+      0.3189
+     ]
+    },
+    "given": {
+     "median": 0.2749,
+     "iqr": [
+      0.0778,
+      0.5378
+     ]
+    },
+    "single": {
+     "median": 0.317,
+     "iqr": [
+      0.0822,
+      0.6006
+     ]
+    }
+   }
+  },
+  "tables": {
+   "before (first GPU run)": {
+    "Moneyball": 0.2649,
+    "QSAR_fish_toxicity": 0.0589,
+    "abalone": 0.238,
+    "airfoil_self_noise": 0.5034,
+    "auction_verification": -0.0145,
+    "brazilian_houses": -0.0308,
+    "california_housing": 0.1008,
+    "concrete_compressive_strength": 0.4191,
+    "cpu_activity": 0.2361,
+    "diamonds": 0.6974,
+    "energy_efficiency": 0.2954,
+    "fifa": 0.2598,
+    "forest_fires": 0.3174,
+    "fps_benchmark": 1.0992,
+    "geographical_origin_of_music": 0.0214,
+    "grid_stability": 0.1381,
+    "kin8nm": 0.013,
+    "kings_county": 0.1308,
+    "miami_housing": 0.3757,
+    "naval_propulsion_plant": 0.387,
+    "physiochemical_protein": 0.1862,
+    "pumadyn32nh": 0.0161,
+    "red_wine": 0.1084,
+    "sarcos": 0.1057,
+    "space_ga": 0.0664,
+    "student_performance_por": -0.0708,
+    "superconductivity": 0.3244,
+    "video_transcoding": 0.9288,
+    "wave_energy": 0.0387,
+    "white_wine": 0.0668
+   },
+   "control": {
+    "Moneyball": 0.2882,
+    "QSAR_fish_toxicity": 0.0553,
+    "abalone": 0.2412,
+    "airfoil_self_noise": 0.4882,
+    "auction_verification": -0.0212,
+    "brazilian_houses": -0.0432,
+    "california_housing": 0.0946,
+    "concrete_compressive_strength": 0.4092,
+    "cpu_activity": 0.2307,
+    "diamonds": 0.6993,
+    "energy_efficiency": 0.2377,
+    "fifa": 0.2622,
+    "forest_fires": 0.3117,
+    "fps_benchmark": 1.0418,
+    "geographical_origin_of_music": 0.0201,
+    "grid_stability": 0.1376,
+    "kin8nm": 0.011,
+    "kings_county": 0.1254,
+    "miami_housing": 0.3623,
+    "naval_propulsion_plant": 0.3581,
+    "physiochemical_protein": 0.1824,
+    "pumadyn32nh": 0.0114,
+    "red_wine": 0.1073,
+    "sarcos": 0.1,
+    "space_ga": 0.0568,
+    "student_performance_por": -0.0735,
+    "superconductivity": 0.3147,
+    "video_transcoding": 0.9019,
+    "wave_energy": 0.0358,
+    "white_wine": 0.0666
+   },
+   "realistic": {
+    "Moneyball": 0.2718,
+    "QSAR_fish_toxicity": 0.0583,
+    "abalone": 0.231,
+    "airfoil_self_noise": 0.5029,
+    "auction_verification": -0.0124,
+    "brazilian_houses": -0.0282,
+    "california_housing": 0.1012,
+    "concrete_compressive_strength": 0.4174,
+    "cpu_activity": 0.2368,
+    "diamonds": 0.6952,
+    "energy_efficiency": 0.2751,
+    "fifa": 0.2672,
+    "forest_fires": 0.3139,
+    "fps_benchmark": 1.0753,
+    "geographical_origin_of_music": 0.0212,
+    "grid_stability": 0.1443,
+    "kin8nm": 0.0066,
+    "kings_county": 0.1309,
+    "miami_housing": 0.3684,
+    "naval_propulsion_plant": 0.3754,
+    "physiochemical_protein": 0.1858,
+    "pumadyn32nh": -0.0007,
+    "red_wine": 0.1075,
+    "sarcos": 0.1045,
+    "space_ga": 0.0653,
+    "student_performance_por": -0.0708,
+    "superconductivity": 0.3206,
+    "video_transcoding": 0.9237,
+    "wave_energy": 0.0603,
+    "white_wine": 0.0676
+   }
+  },
+  "realistic wins tables": 5,
+  "tables count": 30
+ },
+ "synthetic": {
+  "before (first GPU run)": {
+   "linear": 0.05,
+   "monotone": 0.096,
+   "flow": 0.1549,
+   "causal": 1.1575,
+   "grid mean": 0.3646,
+   "consistency gap": 0.0006564873376646574
+  },
+  "control": {
+   "linear": 0.0491,
+   "monotone": 0.0954,
+   "flow": 0.1538,
+   "causal": 1.1473,
+   "grid mean": 0.3614,
+   "consistency gap": 0.000633923638906353
+  },
+  "realistic": {
+   "linear": 0.0498,
+   "monotone": 0.0961,
+   "flow": 0.1548,
+   "causal": 1.1546,
+   "grid mean": 0.3638,
+   "consistency gap": 0.0006147509355471925
+  }
+ },
+ "training": {
+  "control": {
+   "minutes": [
+    21.9,
+    43.6,
+    64.3,
+    84.6,
+    105.6,
+    126.8,
+    148.1,
+    169.2,
+    190.3,
+    211.4,
+    232.0,
+    252.6,
+    273.2,
+    294.5,
+    315.4,
+    336.4,
+    357.2,
+    378.4,
+    399.3,
+    420.1
+   ],
+   "excess": [
+    0.3702,
+    0.3646,
+    0.3657,
+    0.3637,
+    0.3636,
+    0.3627,
+    0.3641,
+    0.3615,
+    0.361,
+    0.3628,
+    0.3605,
+    0.361,
+    0.3602,
+    0.3599,
+    0.3597,
+    0.3594,
+    0.3591,
+    0.3591,
+    0.359,
+    0.359
+   ]
+  },
+  "realistic": {
+   "minutes": [
+    20.5,
+    41.4,
+    62.1,
+    82.9,
+    104.0,
+    124.5,
+    144.7,
+    165.2,
+    185.8,
+    206.7,
+    227.1,
+    247.5,
+    268.0,
+    288.5,
+    309.6,
+    330.6,
+    351.0,
+    371.3,
+    391.8,
+    412.3,
+    420.0
+   ],
+   "excess": [
+    0.3671,
+    0.3662,
+    0.3698,
+    0.3672,
+    0.3688,
+    0.3661,
+    0.3651,
+    0.3649,
+    0.3636,
+    0.3642,
+    0.3641,
+    0.3656,
+    0.3646,
+    0.3628,
+    0.362,
+    0.3619,
+    0.3615,
+    0.3614,
+    0.3614,
+    0.3613,
+    0.3613
+   ]
+  }
+ }
+}
