@@ -1,0 +1,462 @@
+{
+ "Moneyball": {
+  "auroc": {
+   "copula": 0.7632107023411372,
+   "tabjoint": 0.7604096989966556,
+   "tabjoint_x4": 0.7604306020066889
+  },
+  "seconds": {
+   "copula": 0.375859969375,
+   "tabjoint": 1.742925052375,
+   "tabjoint_x4": 6.839194808375005
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 12,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 6,
+  "anomalies": 208
+ },
+ "QSAR_fish_toxicity": {
+  "auroc": {
+   "copula": 0.5871446488294314,
+   "tabjoint": 0.6116847826086955,
+   "tabjoint_x4": 0.6107859531772576
+  },
+  "seconds": {
+   "copula": 0.30356004812500004,
+   "tabjoint": 1.6917582769999981,
+   "tabjoint_x4": 6.773562257250006
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 8,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 4,
+  "anomalies": 208
+ },
+ "abalone": {
+  "auroc": {
+   "copula": 0.8894648829431437,
+   "tabjoint": 0.8959866220735786,
+   "tabjoint_x4": 0.8961956521739131
+  },
+  "seconds": {
+   "copula": 0.3284530806249961,
+   "tabjoint": 1.6788709976249976,
+   "tabjoint_x4": 6.742927098250007
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 12,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 6,
+  "anomalies": 208
+ },
+ "california_housing": {
+  "auroc": {
+   "copula": 0.7656772575250836,
+   "tabjoint": 0.7539297658862876,
+   "tabjoint_x4": 0.7537416387959865
+  },
+  "seconds": {
+   "copula": 0.3583043737499878,
+   "tabjoint": 1.686154805000001,
+   "tabjoint_x4": 6.731733632125
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 16,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 8,
+  "anomalies": 208
+ },
+ "cpu_activity": {
+  "auroc": {
+   "copula": 0.6376672240802675,
+   "tabjoint": 0.6303720735785954,
+   "tabjoint_x4": 0.6316680602006689
+  },
+  "seconds": {
+   "copula": 0.34172117549999825,
+   "tabjoint": 1.6744889701249974,
+   "tabjoint_x4": 6.718616977750003
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 14,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 7,
+  "anomalies": 208
+ },
+ "diamonds": {
+  "auroc": {
+   "copula": 0.8588001672240804,
+   "tabjoint": 0.9095108695652174,
+   "tabjoint_x4": 0.9087583612040133
+  },
+  "seconds": {
+   "copula": 0.3241255032500021,
+   "tabjoint": 1.6782080428749993,
+   "tabjoint_x4": 6.7246449880000085
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 12,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 6,
+  "anomalies": 208
+ },
+ "fifa": {
+  "auroc": {
+   "copula": 0.7,
+   "tabjoint": 0.7020484949832776,
+   "tabjoint_x4": 0.7021948160535116
+  },
+  "seconds": {
+   "copula": 0.3608523196250104,
+   "tabjoint": 1.6796201446250052,
+   "tabjoint_x4": 6.706551844125002
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 16,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 8,
+  "anomalies": 208
+ },
+ "forest_fires": {
+  "auroc": {
+   "copula": 0.59811872909699,
+   "tabjoint": 0.7576505016722408,
+   "tabjoint_x4": 0.7624163879598662
+  },
+  "seconds": {
+   "copula": 0.2987296131249906,
+   "tabjoint": 1.6814961043750003,
+   "tabjoint_x4": 6.704261398624993
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 8,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 4,
+  "anomalies": 208
+ },
+ "geographical_origin_of_music": {
+  "auroc": {
+   "copula": 0.5138377926421405,
+   "tabjoint": 0.5095526755852843,
+   "tabjoint_x4": 0.5095944816053513
+  },
+  "seconds": {
+   "copula": 0.36386592837500586,
+   "tabjoint": 1.6678582669999997,
+   "tabjoint_x4": 6.71975967425
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 16,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 8,
+  "anomalies": 208
+ },
+ "grid_stability": {
+  "auroc": {
+   "copula": 0.6001881270903011,
+   "tabjoint": 0.6102842809364548,
+   "tabjoint_x4": 0.6091346153846153
+  },
+  "seconds": {
+   "copula": 0.365000727249992,
+   "tabjoint": 1.6856405316250118,
+   "tabjoint_x4": 11.01685830862499
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 16,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 8,
+  "anomalies": 208
+ },
+ "kin8nm": {
+  "auroc": {
+   "copula": 0.5147993311036789,
+   "tabjoint": 0.5095317725752508,
+   "tabjoint_x4": 0.5088001672240803
+  },
+  "seconds": {
+   "copula": 0.6782001848750099,
+   "tabjoint": 2.8996440316250016,
+   "tabjoint_x4": 8.860397766749998
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 16,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 8,
+  "anomalies": 208
+ },
+ "kings_county": {
+  "auroc": {
+   "copula": 0.5754389632107024,
+   "tabjoint": 0.6217809364548494,
+   "tabjoint_x4": 0.6245192307692308
+  },
+  "seconds": {
+   "copula": 0.3840913135000221,
+   "tabjoint": 1.7916126982499918,
+   "tabjoint_x4": 7.10315340424998
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 16,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 8,
+  "anomalies": 208
+ },
+ "miami_housing": {
+  "auroc": {
+   "copula": 0.7010033444816054,
+   "tabjoint": 0.8657608695652174,
+   "tabjoint_x4": 0.8631688963210703
+  },
+  "seconds": {
+   "copula": 0.3694306743749962,
+   "tabjoint": 1.7337438623750074,
+   "tabjoint_x4": 6.793927212999989
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 16,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 8,
+  "anomalies": 208
+ },
+ "naval_propulsion_plant": {
+  "auroc": {
+   "copula": 0.9363921404682274,
+   "tabjoint": 0.9564172240802675,
+   "tabjoint_x4": 0.956438127090301
+  },
+  "seconds": {
+   "copula": 0.341669069874996,
+   "tabjoint": 1.6888863028750052,
+   "tabjoint_x4": 6.782076259999997
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 16,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 8,
+  "anomalies": 208
+ },
+ "physiochemical_protein": {
+  "auroc": {
+   "copula": 0.725334448160535,
+   "tabjoint": 0.7522784280936454,
+   "tabjoint_x4": 0.7540969899665553
+  },
+  "seconds": {
+   "copula": 0.3637605186249857,
+   "tabjoint": 1.6869166806250178,
+   "tabjoint_x4": 6.740292552499994
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 16,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 8,
+  "anomalies": 208
+ },
+ "pumadyn32nh": {
+  "auroc": {
+   "copula": 0.5159489966555184,
+   "tabjoint": 0.5169314381270903,
+   "tabjoint_x4": 0.519878762541806
+  },
+  "seconds": {
+   "copula": 0.3613744663749969,
+   "tabjoint": 1.6742285122500107,
+   "tabjoint_x4": 6.718884800125011
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 16,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 8,
+  "anomalies": 208
+ },
+ "red_wine": {
+  "auroc": {
+   "copula": 0.5624790969899666,
+   "tabjoint": 0.5728469899665553,
+   "tabjoint_x4": 0.5730978260869566
+  },
+  "seconds": {
+   "copula": 0.34329588062499283,
+   "tabjoint": 1.6781661148749834,
+   "tabjoint_x4": 6.719857133250002
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 14,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 7,
+  "anomalies": 208
+ },
+ "sarcos": {
+  "auroc": {
+   "copula": 0.580873745819398,
+   "tabjoint": 0.6490384615384616,
+   "tabjoint_x4": 0.645673076923077
+  },
+  "seconds": {
+   "copula": 0.3579815763750105,
+   "tabjoint": 1.6757101941250028,
+   "tabjoint_x4": 6.707199413000012
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 16,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 8,
+  "anomalies": 208
+ },
+ "space_ga": {
+  "auroc": {
+   "copula": 0.7800376254180601,
+   "tabjoint": 0.8097198996655519,
+   "tabjoint_x4": 0.8072742474916388
+  },
+  "seconds": {
+   "copula": 0.3406299234999892,
+   "tabjoint": 1.6679736078750125,
+   "tabjoint_x4": 6.704894964874995
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 14,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 7,
+  "anomalies": 208
+ },
+ "superconductivity": {
+  "auroc": {
+   "copula": 0.5748118729096989,
+   "tabjoint": 0.6516513377926422,
+   "tabjoint_x4": 0.6489548494983277
+  },
+  "seconds": {
+   "copula": 0.3569592531249839,
+   "tabjoint": 1.6682420361249797,
+   "tabjoint_x4": 6.689632750124986
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 16,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 8,
+  "anomalies": 208
+ },
+ "video_transcoding": {
+  "auroc": {
+   "copula": 0.7086329431438128,
+   "tabjoint": 0.852257525083612,
+   "tabjoint_x4": 0.8642976588628762
+  },
+  "seconds": {
+   "copula": 0.33982045224999524,
+   "tabjoint": 1.6735718509999913,
+   "tabjoint_x4": 6.685915619250011
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 16,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 8,
+  "anomalies": 208
+ },
+ "wave_energy": {
+  "auroc": {
+   "copula": 0.5329013377926421,
+   "tabjoint": 0.5445652173913044,
+   "tabjoint_x4": 0.5425794314381271
+  },
+  "seconds": {
+   "copula": 0.36605786062500556,
+   "tabjoint": 1.6680303353749935,
+   "tabjoint_x4": 6.68878540275
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 16,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 8,
+  "anomalies": 208
+ },
+ "white_wine": {
+  "auroc": {
+   "copula": 0.6431647157190636,
+   "tabjoint": 0.6307274247491639,
+   "tabjoint_x4": 0.6322324414715719
+  },
+  "seconds": {
+   "copula": 0.35333989962498435,
+   "tabjoint": 1.6881564250000167,
+   "tabjoint_x4": 6.755612159124951
+  },
+  "fits": {
+   "copula": 0,
+   "tabjoint": 14,
+   "tabjoint_x4": 0
+  },
+  "agreement": {},
+  "columns": 7,
+  "anomalies": 208
+ }
+}

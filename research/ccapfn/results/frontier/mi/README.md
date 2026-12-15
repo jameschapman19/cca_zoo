@@ -12,3 +12,6 @@ marginals + kernel 0.280, KSG 0.340. Every posterior-predictive density
 underestimates MI by about 0.14, because averaging over parameters shrinks
 dependence. The chain's two directions disagree by 0.02 to 0.08 nats and cost
 about 38 s per task, against 0.03 s for the kernel head.
+
+TabJoint pass: pooled error 0.144 (0.141 as a four-pass ensemble), with the
+same low bias as the other density plug-ins.

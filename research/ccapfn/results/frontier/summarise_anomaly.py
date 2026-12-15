@@ -40,7 +40,7 @@ def merged() -> dict:
                 assert abs(entry["auroc"]["copula"] - cell["auroc"]["copula"]) < 1e-9
             entry["auroc"].update(cell["auroc"])
             entry["seconds"].update(cell["seconds"])
-            entry.update({k: cell[k] for k in ("agreement",) if k in cell})
+            entry.setdefault("agreement", {}).update(cell.get("agreement", {}))
     return tables
 
 
@@ -64,7 +64,9 @@ def summary(tables: dict) -> dict:
             ),
         }
     agreement = {
-        t: v["agreement"]["tabpfn_chain"] for t, v in tables.items() if "agreement" in v
+        t: v["agreement"]["tabpfn_chain"]
+        for t, v in tables.items()
+        if "tabpfn_chain" in v["agreement"]
     }
     spread = {
         t: max(v["auroc"]["tabpfn_chain_orders"])
