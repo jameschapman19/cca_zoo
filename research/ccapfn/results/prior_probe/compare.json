@@ -1,0 +1,111 @@
+{
+ "joint": {
+  "tabicl tables": 32,
+  "TabPFN lead over TabJoint, TabICL tables": 0.0153,
+  "TabPFN lead over causal head, TabICL tables": 0.1295,
+  "TabPFN lead over TabJoint, real tables": 0.0718,
+  "TabICL quartiles": [
+   0.005,
+   0.063
+  ],
+  "real quartiles": [
+   0.025,
+   0.272
+  ],
+  "TabICL tables within 0.05": 23,
+  "TabJoint lead over copula, TabICL": 0.1837
+ },
+ "per table": {
+  "tabicl": {
+   "tabicl_000": 0.009,
+   "tabicl_001": 0.06,
+   "tabicl_002": 0.081,
+   "tabicl_003": 0.003,
+   "tabicl_004": 0.012,
+   "tabicl_005": 0.094,
+   "tabicl_006": 0.019,
+   "tabicl_007": 0.103,
+   "tabicl_008": 0.003,
+   "tabicl_009": 0.011,
+   "tabicl_010": 0.002,
+   "tabicl_011": 0.005,
+   "tabicl_012": 0.007,
+   "tabicl_013": 0.044,
+   "tabicl_014": 0.024,
+   "tabicl_015": 0.005,
+   "tabicl_016": 0.009,
+   "tabicl_017": 0.072,
+   "tabicl_018": 0.081,
+   "tabicl_019": -0.067,
+   "tabicl_020": 0.002,
+   "tabicl_021": -0.027,
+   "tabicl_022": 0.04,
+   "tabicl_023": 0.019,
+   "tabicl_024": 0.005,
+   "tabicl_025": 0.034,
+   "tabicl_030": 0.071,
+   "tabicl_031": 0.028,
+   "tabicl_032": 0.088,
+   "tabicl_033": 0.011,
+   "tabicl_034": 0.011,
+   "tabicl_035": 0.097
+  },
+  "real": {
+   "Moneyball": 0.011,
+   "QSAR_fish_toxicity": 0.01,
+   "abalone": 0.049,
+   "california_housing": 0.146,
+   "cpu_activity": 0.069,
+   "diamonds": 0.336,
+   "fifa": 0.072,
+   "forest_fires": 0.469,
+   "geographical_origin_of_music": 0.025,
+   "grid_stability": 0.143,
+   "kin8nm": 0.014,
+   "kings_county": 0.207,
+   "miami_housing": 0.521,
+   "naval_propulsion_plant": 0.424,
+   "physiochemical_protein": 0.208,
+   "pumadyn32nh": 0.016,
+   "red_wine": 0.016,
+   "sarcos": 0.115,
+   "space_ga": 0.067,
+   "superconductivity": 0.367,
+   "video_transcoding": 1.316,
+   "wave_energy": 0.038,
+   "white_wine": 0.025
+  }
+ },
+ "given": {
+  "tabicl tables": 32,
+  "TabPFN lead over TabJoint, TabICL tables": 0.0219,
+  "TabPFN lead over causal head, TabICL tables": 0.1493,
+  "TabPFN lead over TabJoint, real tables": 0.1018,
+  "TabICL quartiles": [
+   0.013,
+   0.071
+  ],
+  "real quartiles": [
+   0.043,
+   0.438
+  ],
+  "TabICL tables within 0.05": 21,
+  "TabJoint lead over copula, TabICL": 0.1957
+ },
+ "single": {
+  "tabicl tables": 32,
+  "TabPFN lead over TabJoint, TabICL tables": 0.0316,
+  "TabPFN lead over causal head, TabICL tables": 0.1628,
+  "TabPFN lead over TabJoint, real tables": 0.1478,
+  "TabICL quartiles": [
+   0.02,
+   0.096
+  ],
+  "real quartiles": [
+   0.064,
+   0.641
+  ],
+  "TabICL tables within 0.05": 19,
+  "TabJoint lead over copula, TabICL": 0.1655
+ }
+}
