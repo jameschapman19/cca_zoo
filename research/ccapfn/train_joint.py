@@ -39,7 +39,8 @@ import copula
 import torch
 from joint import JointPFN, warm_from_joint, with_lattice
 from masked import MaskedPFN
-from prior import JOINT_KINDS, KINDS, Tasks, sample
+from prior import JOINT_KINDS, KINDS, Tasks, _concatenate, sample
+from realistic import draw
 from tabjoint import TabJoint
 from train import _update, optimiser, set_rate
 
@@ -231,6 +232,13 @@ def arguments() -> argparse.ArgumentParser:
         default=0.0,
         help="share of tasks with some columns on a lattice, scored as probabilities",
     )
+    parser.add_argument(
+        "--realistic",
+        type=float,
+        default=0.0,
+        help="share of tasks cut from --bank, TabICL prior tables (realistic.py)",
+    )
+    parser.add_argument("--bank", help="table bank from realistic.py")
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument(
         "--head-lr", type=float, default=1e-3, help="peak rate for the head"
@@ -457,6 +465,28 @@ def batch_loss(
     return -(fitted.log_prob(tasks.queries).mean(1) / tasks.columns.sum(1)).mean()
 
 
+def draw_batch(
+    args: argparse.Namespace,
+    bank: dict | None,
+    b: int,
+    rows: int,
+    width: int,
+    g: torch.Generator,
+) -> Tasks:
+    """One step's tasks: a share --realistic cut from the bank, the rest sampled."""
+    cut = int((torch.rand(b, generator=g) < args.realistic).sum())
+    kind = JOINT_KINDS[args.kind] if args.kind else None
+    parts = []
+    if cut < b:
+        shape = (b - cut, rows, width, VIEWS, args.queries, g)
+        parts.append(
+            sample(*shape, kind=kind, causal=args.causal, discrete=args.discrete)
+        )
+    if cut:
+        parts.append(draw(bank, cut, rows, width, VIEWS, args.queries, g))
+    return parts[0] if len(parts) == 1 else _concatenate(parts)
+
+
 def main() -> None:
     """Parse arguments and train."""
     args = arguments().parse_args()
@@ -484,6 +514,7 @@ def main() -> None:
             }
         )
         print(json.dumps(run.log[0]), flush=True)
+    bank = torch.load(args.bank) if args.realistic > 0 else None
     shapes = list(
         itertools.product(
             map(int, args.rows.split(",")), map(int, args.widths.split(","))
@@ -502,15 +533,16 @@ def main() -> None:
         rows, width = shapes[int(torch.multinomial(cells, 1, generator=run.g))]
         held = args.queries if args.head == "masked" else 0  # these pass the body too
         b = rt.chips * max(2, args.cells // ((rows + 1 + held) * VIEWS * width))
-        kind = JOINT_KINDS[args.kind] if args.kind else None
-        drawn = sample(
-            b, rows, width, VIEWS, args.queries, run.g, kind=kind,
-            causal=args.causal, discrete=args.discrete,
-        )  # fmt: skip
+        drawn = draw_batch(args, bank, b, rows, width, run.g)
         tasks = rt.place(drawn)
         size = args.micro_cells // ((rows + 1 + held) * VIEWS * width) or 1
         losses = slice_losses(
-            model, tasks, rt, run.g, args.discrete > 0, size if args.micro_cells else b
+            model,
+            tasks,
+            rt,
+            run.g,
+            args.discrete + args.realistic > 0,
+            size if args.micro_cells else b,
         )
         loss = _update(losses, model, opt, run.scaler)
         rt.sync()
