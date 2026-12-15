@@ -215,6 +215,11 @@ def arguments() -> argparse.ArgumentParser:
     )
     parser.add_argument("--warm-from", help="CCAPFN checkpoint to initialise the body")
     parser.add_argument(
+        "--only-head",
+        action="store_true",
+        help="train the head alone, every other weight frozen (with --warm-joint)",
+    )
+    parser.add_argument(
         "--warm-joint", help="joint checkpoint whose body and warp initialise the model"
     )
     parser.add_argument(
@@ -411,6 +416,9 @@ def start(args: argparse.Namespace, rt: Runtime, resumed: dict | None) -> Run:
         model.load_body(Path(args.warm_joint))
     elif args.warm_joint:
         warm_from_joint(model, Path(args.warm_joint))
+    if args.only_head:
+        model.requires_grad_(False)
+        model.head.requires_grad_(True)
     model = model.to(rt.device)
     opt = optimiser(model, args)
     scaler = torch.amp.GradScaler("cuda", enabled=rt.amp and rt.device.type == "cuda")
