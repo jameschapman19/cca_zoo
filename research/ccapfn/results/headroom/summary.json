@@ -1,0 +1,506 @@
+{
+ "continuous": {
+  "tables": {
+   "california_housing": {
+    "base": {
+     "joint": 0.1433,
+     "given": 0.2346,
+     "single": 0.3944
+    },
+    "tuned": {
+     "joint": 0.1252,
+     "given": 0.2046,
+     "single": 0.3544
+    },
+    "shapes": {
+     "joint": 0.1231,
+     "given": 0.2014,
+     "single": 0.3263
+    }
+   },
+   "diamonds": {
+    "base": {
+     "joint": 0.3338,
+     "given": 0.5652,
+     "single": 0.7823
+    },
+    "tuned": {
+     "joint": 0.325,
+     "given": 0.545,
+     "single": 0.7476
+    },
+    "shapes": {
+     "joint": 0.321,
+     "given": 0.5394,
+     "single": 0.7258
+    }
+   },
+   "forest_fires": {
+    "base": {
+     "joint": 0.1489,
+     "given": 0.2109,
+     "single": 0.2131
+    },
+    "tuned": {
+     "joint": 0.1283,
+     "given": 0.1787,
+     "single": 0.1883
+    },
+    "shapes": {
+     "joint": 0.0983,
+     "given": 0.1487,
+     "single": 0.1476
+    }
+   },
+   "grid_stability": {
+    "base": {
+     "joint": 0.142,
+     "given": 0.2928,
+     "single": 0.7879
+    },
+    "tuned": {
+     "joint": 0.1365,
+     "given": 0.2822,
+     "single": 0.7666
+    },
+    "shapes": {
+     "joint": 0.1336,
+     "given": 0.2775,
+     "single": 0.7551
+    }
+   },
+   "kin8nm": {
+    "base": {
+     "joint": 0.0129,
+     "given": 0.0195,
+     "single": 0.0312
+    },
+    "tuned": {
+     "joint": 0.0096,
+     "given": 0.013,
+     "single": 0.019
+    },
+    "shapes": {
+     "joint": 0.006,
+     "given": 0.0079,
+     "single": 0.0102
+    }
+   },
+   "kings_county": {
+    "base": {
+     "joint": 0.2,
+     "given": 0.3336,
+     "single": 0.5598
+    },
+    "tuned": {
+     "joint": 0.1868,
+     "given": 0.3157,
+     "single": 0.5476
+    },
+    "shapes": {
+     "joint": 0.1834,
+     "given": 0.3091,
+     "single": 0.5164
+    }
+   },
+   "miami_housing": {
+    "base": {
+     "joint": 0.4998,
+     "given": 0.8043,
+     "single": 0.9088
+    },
+    "tuned": {
+     "joint": 0.4761,
+     "given": 0.7854,
+     "single": 0.9085
+    },
+    "shapes": {
+     "joint": 0.4012,
+     "given": 0.6575,
+     "single": 0.791
+    }
+   },
+   "naval_propulsion_plant": {
+    "base": {
+     "joint": 0.4019,
+     "given": 0.6579,
+     "single": 0.6503
+    },
+    "tuned": {
+     "joint": 0.2091,
+     "given": 0.4293,
+     "single": 0.4625
+    },
+    "shapes": {
+     "joint": 0.1336,
+     "given": 0.3763,
+     "single": 0.4134
+    }
+   },
+   "pumadyn32nh": {
+    "base": {
+     "joint": 0.0116,
+     "given": 0.0195,
+     "single": 0.0209
+    },
+    "tuned": {
+     "joint": 0.0086,
+     "given": 0.0144,
+     "single": 0.0155
+    },
+    "shapes": {
+     "joint": 0.0073,
+     "given": 0.0128,
+     "single": 0.0113
+    }
+   },
+   "superconductivity": {
+    "base": {
+     "joint": 0.3578,
+     "given": 0.5099,
+     "single": 0.5691
+    },
+    "tuned": {
+     "joint": 0.3435,
+     "given": 0.4952,
+     "single": 0.5441
+    },
+    "shapes": {
+     "joint": 0.3341,
+     "given": 0.4832,
+     "single": 0.5568
+    }
+   },
+   "video_transcoding": {
+    "base": {
+     "joint": 1.2177,
+     "given": 1.3903,
+     "single": 1.2851
+    },
+    "tuned": {
+     "joint": 0.9608,
+     "given": 1.1072,
+     "single": 0.8706
+    },
+    "shapes": {
+     "joint": 0.1466,
+     "given": 0.2479,
+     "single": 0.1086
+    }
+   },
+   "white_wine": {
+    "base": {
+     "joint": 0.0231,
+     "given": 0.0461,
+     "single": 0.0686
+    },
+    "tuned": {
+     "joint": 0.0217,
+     "given": 0.0436,
+     "single": 0.0671
+    },
+    "shapes": {
+     "joint": 0.0167,
+     "given": 0.0375,
+     "single": 0.0554
+    }
+   }
+  },
+  "median": {
+   "base": {
+    "joint": 0.1744,
+    "given": 0.3132,
+    "single": 0.5645
+   },
+   "tuned": {
+    "joint": 0.1617,
+    "given": 0.2989,
+    "single": 0.5033
+   },
+   "shapes": {
+    "joint": 0.1336,
+    "given": 0.2627,
+    "single": 0.3699
+   }
+  },
+  "share of the gap closed": {
+   "base": 0.0,
+   "tuned": 0.066,
+   "shapes": 0.141
+  }
+ },
+ "discrete": {
+  "tables": {
+   "Moneyball": {
+    "base": {
+     "joint": 0.2585,
+     "given": 0.4621,
+     "single": 0.5032
+    },
+    "tuned": {
+     "joint": 0.139,
+     "given": 0.2831,
+     "single": 0.3353
+    },
+    "shapes": {
+     "joint": 0.1247,
+     "given": 0.2526,
+     "single": 0.3044
+    },
+    "levels": {
+     "joint": 0.1423,
+     "given": 0.2795,
+     "single": 0.3357
+    }
+   },
+   "abalone": {
+    "base": {
+     "joint": 0.2297,
+     "given": 0.2246,
+     "single": 0.2191
+    },
+    "tuned": {
+     "joint": 0.1868,
+     "given": 0.1947,
+     "single": 0.238
+    },
+    "shapes": {
+     "joint": 0.1591,
+     "given": 0.1521,
+     "single": 0.2127
+    },
+    "levels": {
+     "joint": 0.1714,
+     "given": 0.1677,
+     "single": 0.2203
+    }
+   },
+   "airfoil_self_noise": {
+    "base": {
+     "joint": 0.5855,
+     "given": 0.9746,
+     "single": 1.3594
+    },
+    "tuned": {
+     "joint": 0.5776,
+     "given": 0.9643,
+     "single": 1.3468
+    },
+    "shapes": {
+     "joint": 0.2005,
+     "given": 0.5338,
+     "single": 0.735
+    },
+    "levels": {
+     "joint": 0.1434,
+     "given": 0.4792,
+     "single": 0.6339
+    }
+   },
+   "cpu_activity": {
+    "base": {
+     "joint": 0.2726,
+     "given": 0.3622,
+     "single": 0.4249
+    },
+    "tuned": {
+     "joint": 0.2564,
+     "given": 0.3536,
+     "single": 0.4299
+    },
+    "shapes": {
+     "joint": 0.2307,
+     "given": 0.3162,
+     "single": 0.3671
+    },
+    "levels": {
+     "joint": 0.2377,
+     "given": 0.3273,
+     "single": 0.3881
+    }
+   },
+   "diamonds": {
+    "base": {
+     "joint": 0.6429,
+     "given": 1.0097,
+     "single": 1.247
+    },
+    "tuned": {
+     "joint": 0.6274,
+     "given": 1.0167,
+     "single": 1.2615
+    },
+    "shapes": {
+     "joint": 0.5676,
+     "given": 0.9754,
+     "single": 1.208
+    },
+    "levels": {
+     "joint": 0.5897,
+     "given": 1.0102,
+     "single": 1.2268
+    }
+   },
+   "energy_efficiency": {
+    "base": {
+     "joint": 0.238,
+     "given": 0.5165,
+     "single": 0.4045
+    },
+    "tuned": {
+     "joint": 0.225,
+     "given": 0.5097,
+     "single": 0.405
+    },
+    "shapes": {
+     "joint": -0.2972,
+     "given": -0.0708,
+     "single": 0.232
+    },
+    "levels": {
+     "joint": -0.2133,
+     "given": 0.0489,
+     "single": 0.3484
+    }
+   },
+   "fifa": {
+    "base": {
+     "joint": 0.2578,
+     "given": 0.3134,
+     "single": 0.3526
+    },
+    "tuned": {
+     "joint": 0.1938,
+     "given": 0.2525,
+     "single": 0.2997
+    },
+    "shapes": {
+     "joint": 0.1817,
+     "given": 0.2338,
+     "single": 0.2752
+    },
+    "levels": {
+     "joint": 0.188,
+     "given": 0.2532,
+     "single": 0.3006
+    }
+   },
+   "fps_benchmark": {
+    "base": {
+     "joint": 1.0613,
+     "given": 1.4654,
+     "single": 1.4681
+    },
+    "tuned": {
+     "joint": 0.9598,
+     "given": 1.4009,
+     "single": 1.4454
+    },
+    "shapes": {
+     "joint": 0.0663,
+     "given": 0.5018,
+     "single": 0.4857
+    },
+    "levels": {
+     "joint": 0.013,
+     "given": 0.4427,
+     "single": 0.5583
+    }
+   },
+   "naval_propulsion_plant": {
+    "base": {
+     "joint": 0.3996,
+     "given": 0.6073,
+     "single": 0.5618
+    },
+    "tuned": {
+     "joint": 0.1403,
+     "given": 0.3082,
+     "single": 0.2774
+    },
+    "shapes": {
+     "joint": 0.0297,
+     "given": 0.2254,
+     "single": 0.1841
+    },
+    "levels": {
+     "joint": 0.0298,
+     "given": 0.2277,
+     "single": 0.1779
+    }
+   },
+   "student_performance_por": {
+    "base": {
+     "joint": -0.0599,
+     "given": -0.0418,
+     "single": -0.0411
+    },
+    "tuned": {
+     "joint": -0.0636,
+     "given": -0.0465,
+     "single": -0.047
+    },
+    "shapes": {
+     "joint": -0.0718,
+     "given": -0.0521,
+     "single": -0.0494
+    },
+    "levels": {
+     "joint": -0.0417,
+     "given": -0.0218,
+     "single": -0.0191
+    }
+   },
+   "video_transcoding": {
+    "base": {
+     "joint": 1.1789,
+     "given": 1.5036,
+     "single": 1.6839
+    },
+    "tuned": {
+     "joint": 1.1224,
+     "given": 1.4133,
+     "single": 1.5477
+    },
+    "shapes": {
+     "joint": 0.348,
+     "given": 0.5314,
+     "single": 0.6035
+    },
+    "levels": {
+     "joint": 0.2724,
+     "given": 0.446,
+     "single": 0.4932
+    }
+   }
+  },
+  "median": {
+   "base": {
+    "joint": 0.2726,
+    "given": 0.5165,
+    "single": 0.5032
+   },
+   "tuned": {
+    "joint": 0.225,
+    "given": 0.3536,
+    "single": 0.405
+   },
+   "shapes": {
+    "joint": 0.1591,
+    "given": 0.2526,
+    "single": 0.3044
+   },
+   "levels": {
+    "joint": 0.1434,
+    "given": 0.2795,
+    "single": 0.3484
+   }
+  },
+  "share of the gap closed": {
+   "base": 0.0,
+   "tuned": 0.078,
+   "shapes": 0.588,
+   "levels": 0.602
+  }
+ }
+}
