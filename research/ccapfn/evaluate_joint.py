@@ -49,7 +49,9 @@ def load(path: Path | str) -> JointPFN | MaskedPFN | TabJoint | Averaged:
     members = members.removesuffix("p")
     state = torch.load(path, map_location="cpu")
     model = build(state["args"])
-    model.load_state_dict(state["model"])
+    missing, unexpected = model.load_state_dict(state["model"], strict=False)
+    assert not unexpected, unexpected
+    assert all(".shape." in k for k in missing), missing  # added since: neutral
     if not members:
         return model.eval()
     assert not isinstance(model, MaskedPFN), "the masked head has no joint to average"

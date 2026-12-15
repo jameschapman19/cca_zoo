@@ -1100,7 +1100,8 @@ class KernelHead(nn.Module):
     Row i's kernel sits at its warped values, pulled towards the context's
     overall centre by a shrinkage a in (0, 1); its covariance is the scatter
     of row i's soft neighbourhood about it, shrunk towards the overall
-    covariance and scaled by a bandwidth (Vincent and Bengio 2003, with the
+    covariance and scaled by a bandwidth for the row and one for each column,
+    as a product kernel would (Vincent and Bengio 2003, with the
     neighbourhoods, shrinkage and bandwidths read from the context, as in
     Bengio, Larochelle and Vincent 2006). a = 0 with the overall covariance
     is one Gaussian, the copula; a near 1 with small kernels is a kernel
@@ -1134,6 +1135,7 @@ class KernelHead(nn.Module):
         self.query = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d))
         self.key = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d))
         self.row = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 2))  # weight, bandwidth
+        self.shape = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 1))  # per column
         # Per table: kappa (centre), tau0 (overall covariance) and tau (local
         # covariance) strengths, the centre shrinkage a, the bandwidth and the
         # reach of a neighbourhood in mean squared score per column.
@@ -1145,6 +1147,8 @@ class KernelHead(nn.Module):
                 layer.weight.mul_(0.01)
             self.row[-1].bias.zero_()
             self.rate[-1].bias.zero_()
+            self.shape[-1].weight.zero_()  # every column's bandwidth starts at one
+            self.shape[-1].bias.zero_()
             positive = torch.tensor([1.0, 1.0, 4.0]).expm1().log()
             shrink, bandwidth, reach = math.log(0.9 / 0.1), math.log(0.5), math.log(0.1)
             self.prior[-1].bias.copy_(
@@ -1219,6 +1223,8 @@ class KernelHead(nn.Module):
             count = 1 / (near**2).sum(-1)[..., None, None]  # effective neighbours
             strength = tau[..., None, None]  # (b, 1, 1, 1)
             local = (count * scatter + strength * overall) / (count + strength)
+            stretch = torch.exp(self.shape(tokens)[..., 0] / 2) * on + (1 - on)
+            local = local * stretch[:, None, :, None] * stretch[:, None, None, :]
             weight_logit, spread = self.row(row).unbind(-1)
             scale = (bandwidth * spread.exp())[..., None, None]
             cov = scale * local * square + outside + NOISE * eye + extra

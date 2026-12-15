@@ -1,0 +1,307 @@
+"""How much a richer kernel head could gain, measured without retraining.
+
+TabJoint runs once per task. Its kernel head's inputs are kept, and each
+head variant refits a few settings per task to the log-likelihood of spare
+rows of the same table, outside both the task's context and its held-out rows.
+Those are the best settings the variant could have for that table: what a
+network reading the context could at most learn to choose. Each variant's gain
+over the trained head bounds what building it into the head would buy, and
+what is left to chained TabPFN after the richest variant is beyond the family.
+
+Variants, each adding to the one before:
+
+- ``base``: the trained head as it is (checks the reproduction);
+- ``tuned``: the trained head's table-level settings rescaled per task:
+  bandwidth, reach, both shrinkage strengths, the centre shrinkage and the
+  variance floor;
+- ``shapes``: a bandwidth per column, so a kernel can be thin along some
+  columns and wide along others;
+- ``levels`` (discrete benchmark only): discrete columns scored by a
+  mixed-data kernel instead of the Gaussian's mass over each level's interval.
+  Within row i's kernel, level l of column j has probability
+  (1 - e) (1 - s)/(1 + s) s^|l - x_ij| / step + e p_j(l): a two-sided
+  geometric kernel over the lattice (Aitchison and Aitken 1976; Wang and van
+  Ryzin 1981) mixed with the column's marginal mass p_j, both summing to one
+  over the lattice, with s and e per column.
+
+Run: python headroom.py CHECKPOINT OUT --tables a,b --discrete
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from dataclasses import dataclass
+from pathlib import Path
+
+import evaluate_real
+import numpy as np
+import pandas as pd
+import torch
+from evaluate_joint import load, queries, scores
+from joint import JITTER, Joint, _gaussian_em, log_box, with_lattice
+from torch import nn
+
+SPARE = 256  # rows of the table each task's settings are fitted to
+STEPS, RATE = 80, 0.05  # Adam steps and rate for each task's settings
+VARIANTS = ("base", "tuned", "shapes", "levels")
+WIDTHS, ROWS, TASKS, HELD = (4, 8), (64, 256), 16, 64
+
+
+@dataclass
+class Levels(Joint):
+    """A Joint scoring discrete cells by a geometric kernel around each row's level."""
+
+    level: torch.Tensor | None = None  # (b, K, c) each kernel's raw value
+    known: torch.Tensor | None = None  # (b, K, c) that value was observed
+    sharp: torch.Tensor | None = None  # (b, c) s in (0, 1)
+    smooth: torch.Tensor | None = None  # (b, c) e in (0, 1)
+
+    def __getitem__(self, index: slice) -> Levels:
+        """The joints of the tasks ``index`` picks."""
+        base = super().__getitem__(index)
+        parts = (self.level, self.known, self.sharp, self.smooth)
+        return Levels(*vars(base).values(), *(p[index] for p in parts))
+
+    def double(self) -> Levels:
+        """The same joint in float64."""
+        base = super().double()
+        parts = (self.level.double(), self.known, self.sharp.double(),
+                 self.smooth.double())  # fmt: skip
+        return Levels(*vars(base).values(), *parts)
+
+    def _interval(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """The raw values (b, m, c), passed on to :meth:`_cells` as they are."""
+        return x, x
+
+    def _cells(
+        self, x: torch.Tensor, _: torch.Tensor, counted: torch.Tensor
+    ) -> torch.Tensor:
+        """Log P (b, m, K) under each kernel of the ``counted`` discrete cells."""
+        step = torch.where(self.lattice.discrete, self.lattice.step, 1.0)
+        half = (step / 2)[:, None]
+        low = self.warp(x - half)[0].to(self.mu.dtype)
+        high = self.warp(x + half)[0].to(self.mu.dtype)
+        marginal = log_box(low, high)[:, :, None]  # (b, m, 1, c)
+        apart = ((x[:, :, None] - self.level[:, None]) / step[:, None, None]).abs()
+        s, e = self.sharp[:, None, None], self.smooth[:, None, None]
+        kernel = torch.log((1 - s) / (1 + s)) + apart.round() * torch.log(s)
+        mixed = torch.logaddexp(torch.log1p(-e) + kernel, torch.log(e) + marginal)
+        mixed = torch.where(self.known[:, None], mixed, marginal)
+        return torch.where(counted[:, :, None], mixed, 0.0).sum(-1)
+
+
+class Knobs(nn.Module):
+    """Per-task adjustments to the trained head's settings, zero meaning none.
+
+    ``table`` shifts the head's six raw table settings and the log variance
+    floor; ``column`` is each column's log bandwidth; ``levels`` the logits of
+    each discrete column's sharpness s and smoothing e.
+    """
+
+    def __init__(self, b: int, c: int, variant: str) -> None:
+        super().__init__()
+        rank = VARIANTS.index(variant)
+        self.table = nn.Parameter(torch.zeros(b, 7)) if rank >= 1 else None
+        self.column = nn.Parameter(torch.zeros(b, c)) if rank >= 2 else None
+        start = torch.stack([torch.full((b, c), 2.0), torch.full((b, c), -3.0)])
+        self.levels = nn.Parameter(start) if rank >= 3 else None
+
+
+def neighbours(
+    head: nn.Module,
+    row: torch.Tensor,
+    z: torch.Tensor,
+    alive: torch.Tensor,
+    on: torch.Tensor,
+    reach: torch.Tensor,
+) -> torch.Tensor:
+    """Each row's soft neighbourhood (b, n, n), as the head reads it."""
+    apart = z[:, None] - z[:, :, None]
+    gap = (apart**2).sum(-1) / on.sum(1)[:, None, None]
+    attend = torch.einsum("bid,bjd->bij", head.query(row), head.key(row))
+    logits = attend / math.sqrt(row.shape[-1]) - gap / (2 * reach[..., None])
+    alone = torch.eye(z.shape[1], dtype=torch.bool)
+    return torch.softmax(logits.masked_fill(alone | ~alive[:, None], -math.inf), -1)
+
+
+def fit(
+    head: nn.Module,
+    inputs: tuple,
+    knobs: Knobs,
+    discrete: bool,
+    kernels: torch.Tensor | None = None,
+) -> Joint:
+    """KernelHead.fit with the knobs applied: the trained head when they are zero.
+
+    With ``discrete``, the context's lattice columns are scored as levels.
+    Only the context rows ``kernels`` (n,) marks, if given, become kernels.
+    """
+    marginal, tokens, rows, context, everything = inputs
+    observed = everything if kernels is None else everything & kernels[:, None]
+    dtype = torch.float64
+    columns, (b, n, c) = marginal.columns, context.shape
+    z, on = marginal(context)[0].to(dtype), columns.to(dtype)
+    pooled = (tokens * on[..., None]).sum(1) / on.sum(1, keepdim=True)
+    rows, held = rows.to(dtype), (observed & columns[:, None]).to(dtype)
+    alive = held.any(-1)
+    size = torch.log(alive.sum(1, keepdim=True).to(dtype) / 128)
+    raw = head.prior(pooled) + head.rate(pooled) * size
+    floor = torch.full((b, 1), math.log(1e-4), dtype=dtype)
+    if knobs.table is not None:
+        raw = raw + knobs.table[:, :6]
+        floor = floor + knobs.table[:, 6:]
+    kappa, tau0, tau = (nn.functional.softplus(raw[:, :3]) + 0.01).split(1, -1)
+    shrink = torch.sigmoid(raw[:, 3:4])[..., None]
+    bandwidth, reach = raw[:, 4:].exp().split(1, -1)
+    bandwidth = bandwidth * torch.exp(-2 * size / (on.sum(1, keepdim=True) + 4))
+    row = (rows * held[..., None]).sum(2) / held.sum(2).clamp_min(1)[..., None]
+    square = on[:, None, :, None] * on[:, None, None, :]
+    outside = torch.diag_embed(1 - on)[:, None]
+    eye = torch.eye(c, dtype=dtype)
+    seen = observed | ~columns[:, None]
+    centre, overall, z, extra = _gaussian_em(z, seen, alive.to(dtype), kappa, tau0)
+    centre, overall = centre[:, None], overall[:, None] * square + outside
+    near = neighbours(head, row, z, alive, on, reach)
+    apart = z[:, None] - z[:, :, None]
+    scatter = torch.einsum("bij,bijc,bijd->bicd", near, apart, apart)
+    scatter = scatter + (near @ extra.flatten(2)).view(b, n, c, c)
+    count = 1 / (near**2).sum(-1)[..., None, None]
+    strength = tau[..., None, None]
+    local = (count * scatter + strength * overall) / (count + strength)
+    column = head.shape(tokens.to(dtype))[..., 0] + (
+        0 if knobs.column is None else knobs.column
+    )
+    stretch = torch.exp(column / 2) * on + (1 - on)
+    local = local * stretch[:, None, :, None] * stretch[:, None, None, :]
+    weight_logit, spread = head.row(row).unbind(-1)
+    scale = (bandwidth * spread.exp())[..., None, None]
+    noise_floor = floor.exp()[..., None, None] * eye
+    cov = scale * local * square + outside + noise_floor + extra
+    middle = centre + shrink * (z - centre)
+    logit = weight_logit.masked_fill(~alive, -math.inf)
+    loading = torch.linalg.cholesky(cov) * on[:, None, :, None]
+    noise = torch.full_like(middle, JITTER)
+    joint = Joint(marginal, logit, middle * on[:, None], loading, noise)
+    if discrete:
+        joint = with_lattice(joint, context, everything, columns)
+    if knobs.levels is None:
+        return joint
+    sharp, smooth = torch.sigmoid(knobs.levels)
+    return Levels(*vars(joint).values(), context.to(dtype),
+                  observed & columns[:, None], sharp, smooth)  # fmt: skip
+
+
+def validation(
+    data: np.ndarray, width: int, rows: int, seed: list[int], count: int
+) -> torch.Tensor:
+    """Up to ``count`` rows (b, ., 2 width) of each task's columns it never uses.
+
+    Replays evaluate_real.tasks' draws to find each task's columns and rows,
+    then takes rows of the table outside both its context and held-out rows:
+    as many as ``count``, or as the table has left.
+    """
+    g = np.random.default_rng(seed)
+    taken = rows + max(HELD, evaluate_real.HELD_OUT)
+    count = min(count, data.shape[0] - taken)
+    used = min(2 * width, data.shape[1])
+    first = (used + 1) // 2
+    slots = np.r_[np.arange(first), width + np.arange(used - first)]
+    out = np.zeros((TASKS, count, 2 * width))
+    for i in range(TASKS):
+        picked = g.permutation(data.shape[1])[:used]
+        order = g.permutation(data.shape[0])
+        rest = np.setdiff1d(np.arange(data.shape[0]), order[:taken])
+        spare = np.random.default_rng([*seed, i]).permutation(rest)[:count]
+        out[i][:, slots] = data[np.ix_(spare, picked)]
+    return torch.from_numpy(out).float()
+
+
+def capture(model: nn.Module, part: evaluate_real.Table, seed: list[int]) -> tuple:
+    """The kernel head's inputs for a batch of tasks, as the model makes them."""
+    kept = {}
+    original = model.head.fit
+
+    def keep(*args: object) -> Joint:
+        kept["inputs"] = tuple(
+            a.detach() if isinstance(a, torch.Tensor) else a for a in args
+        )
+        return original(*args)
+
+    model.head.fit = keep
+    torch.manual_seed(int(np.random.default_rng(seed).integers(2**31)))
+    with torch.no_grad():
+        model(part.context, part.observed, part.columns, 2)
+    model.head.fit = original
+    return kept["inputs"]
+
+
+def tune(
+    head: nn.Module, inputs: tuple, variant: str, discrete: bool, spare: torch.Tensor
+) -> Joint:
+    """The variant's joint, its knobs fitted to the task's ``spare`` rows."""
+    context, columns = inputs[3], inputs[0].columns
+    knobs = Knobs(context.shape[0], context.shape[2], variant).double()
+    trained = list(knobs.parameters())
+    if trained:
+        optimiser = torch.optim.Adam(trained, lr=RATE)
+        for _ in range(STEPS):
+            joint = fit(head, inputs, knobs, discrete)
+            loss = -(joint.log_prob(spare).mean(1) / columns.sum(1)).sum()
+            optimiser.zero_grad()
+            loss.backward()
+            optimiser.step()
+    with torch.no_grad():
+        return fit(head, inputs, knobs, discrete)
+
+
+def main() -> None:
+    """Score every variant on the named tables, paired with the benchmarks' tasks."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("checkpoint")
+    parser.add_argument("out")
+    parser.add_argument("--tables", required=True, help="comma-separated names")
+    parser.add_argument("--cache", default="openml_cache")
+    parser.add_argument("--discrete", action="store_true")
+    args = parser.parse_args()
+    torch.set_num_threads(1)
+    model = load(Path(args.checkpoint))
+    model.head.double().requires_grad_(False)
+    names = args.tables.split(",")
+    found = evaluate_real.fetch(Path(args.cache))
+    variants = VARIANTS if args.discrete else VARIANTS[:3]
+    results = {}
+    for name in names:
+        path, ignored = found[name]
+        data = evaluate_real.continuous(pd.read_parquet(path), ignored, args.discrete)
+        for width in WIDTHS:
+            if data.shape[1] < 2 * evaluate_real.LOW[width]:
+                continue
+            for rows in ROWS:
+                seed = [sum(map(ord, name)), width, rows]
+                rng = np.random.default_rng(seed)
+                t = evaluate_real.tasks(data, width, rows, TASKS, rng, HELD)
+                hidden = queries(t, width)
+                spare = validation(data, width, rows, seed, SPARE)
+                label = "tabjoint_control_single"
+                inputs = capture(model, t, [*seed, 0, sum(map(ord, label))])
+                cell = {}
+                for variant in variants:
+                    joint = tune(model.head, inputs, variant, args.discrete, spare)
+                    found_scores = scores(joint, t, hidden)
+                    cell[variant] = {
+                        q: [round(float(x), 5) for x in v]
+                        for q, v in found_scores.items()
+                    }
+                key = f"{name}/{width}/{rows}"
+                results[key] = {**cell, "spare": spare.shape[1]}
+                means = {
+                    v: round(float(np.mean(s["joint"])), 4) for v, s in cell.items()
+                }
+                print(key, means, "spare", spare.shape[1], flush=True)
+                Path(args.out).write_text(json.dumps(results))
+
+
+if __name__ == "__main__":
+    main()
