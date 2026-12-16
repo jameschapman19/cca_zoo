@@ -37,14 +37,20 @@ from tabjoint import TabJoint
 VIEWS, WIDTHS, ROWS = 2, (4, 8), (32, 64, 128, 256)
 
 
+SELECT_STEPS = 80  # the bandwidth selector's Adam steps
+
+
 def load(path: Path | str) -> JointPFN | MaskedPFN | TabJoint | Averaged:
     """A trained model from its checkpoint, in evaluation mode.
 
     ``path*E`` averages E joints: TabPFN-body members see the columns in their
     own orders, CCAPFN-body members draw their own column ids. ``path*Ep``
     also passes every other member's continuous columns through power maps.
+    ``path+select`` chooses each column's kernel bandwidth at fit time from the
+    context's leave-one-out likelihood (kernel head only).
     """
     path, _, members = str(path).partition("*")
+    path, _, option = path.partition("+")
     powered = members.endswith("p")
     members = members.removesuffix("p")
     state = torch.load(path, map_location="cpu")
@@ -52,6 +58,9 @@ def load(path: Path | str) -> JointPFN | MaskedPFN | TabJoint | Averaged:
     missing, unexpected = model.load_state_dict(state["model"], strict=False)
     assert not unexpected, unexpected
     assert all(".shape." in k for k in missing), missing  # added since: neutral
+    if option:
+        assert option == "select", option
+        model.head.select_steps = SELECT_STEPS
     if not members:
         return model.eval()
     assert not isinstance(model, MaskedPFN), "the masked head has no joint to average"

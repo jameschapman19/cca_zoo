@@ -1115,6 +1115,13 @@ class KernelHead(nn.Module):
     softmax over the context rows: attention whose denominator is the
     marginal.
 
+    With ``select_steps`` set, each column's bandwidth is instead chosen at
+    fit time from the context alone: the widths that maximise the context
+    rows' leave-one-out likelihood (Habbema, Hermans and van den Broek 1974;
+    Duin 1976), each row scored under the other rows' kernels rebuilt without
+    it in their neighbourhoods, and its exact duplicates left out, where the
+    criterion has no maximum. The learned widths are the starting point.
+
     The table-level settings are power laws in the number of rows n: each is
     read at RATE_ROWS and moves with log n at a slope read from the context,
     and the bandwidth also falls at the kernel estimator's own rate,
@@ -1136,6 +1143,7 @@ class KernelHead(nn.Module):
         self.key = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d))
         self.row = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 2))  # weight, bandwidth
         self.shape = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 1))  # per column
+        self.select_steps = 0  # fit-time bandwidth selection, off unless set
         # Per table: kappa (centre), tau0 (overall covariance) and tau (local
         # covariance) strengths, the centre shrinkage a, the bandwidth and the
         # reach of a neighbourhood in mean squared score per column.
@@ -1220,19 +1228,129 @@ class KernelHead(nn.Module):
             # into second moments cancels and goes indefinite along sharp relations.
             scatter = torch.einsum("bij,bijc,bijd->bicd", near, apart, apart)
             scatter = scatter + (near @ extra.flatten(2)).view(b, n, c, c)
-            count = 1 / (near**2).sum(-1)[..., None, None]  # effective neighbours
-            strength = tau[..., None, None]  # (b, 1, 1, 1)
-            local = (count * scatter + strength * overall) / (count + strength)
-            stretch = torch.exp(self.shape(tokens)[..., 0] / 2) * on + (1 - on)
-            local = local * stretch[:, None, :, None] * stretch[:, None, None, :]
             weight_logit, spread = self.row(row).unbind(-1)
-            scale = (bandwidth * spread.exp())[..., None, None]
-            cov = scale * local * square + outside + NOISE * eye + extra
+            kernels = _Kernels(
+                on, overall, tau[..., None, None], NOISE * eye,
+                (bandwidth * spread.exp())[..., None, None],
+            )  # fmt: skip
             middle = centre + shrink * (z - centre)
             logit = weight_logit.masked_fill(~alive, -math.inf)
+            width = self.shape(tokens)[..., 0]
+            if self.select_steps:
+                complete = (observed | ~columns[:, None]).all(-1).all(0)
+                width = _select_widths(
+                    kernels, width, z, near, apart, scatter, extra, middle, logit,
+                    alive, complete, self.select_steps,
+                )  # fmt: skip
+            cov = kernels.covariance(width, scatter, (near**2).sum(-1), extra)
             loading = torch.linalg.cholesky(cov) * on[:, None, :, None]
             noise = torch.full_like(middle, JITTER)
             return Joint(marginal, logit, middle * on[:, None], loading, noise)
+
+
+@dataclass
+class _Kernels:
+    """The kernel head's per-table settings, for building kernel covariances."""
+
+    on: torch.Tensor  # (b, c) existing columns
+    overall: torch.Tensor  # (b, 1, c, c)
+    tau: torch.Tensor  # (b, 1, 1, 1) the local scatter's shrinkage strength
+    floor: torch.Tensor  # (c, c) the variance floor
+    scale: torch.Tensor  # (b, n, 1, 1) each row's bandwidth
+
+    def covariance(
+        self,
+        width: torch.Tensor,
+        scatter: torch.Tensor,
+        squares: torch.Tensor,
+        extra: torch.Tensor,
+        scale: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """Kernel covariances (b, m, c, c) from each kernel's neighbourhood.
+
+        ``width`` (b, c) is each column's log bandwidth, ``scatter`` (b, m, c, c)
+        each neighbourhood's spread, ``squares`` (b, m) its sum of squared
+        weights and ``extra`` the imputed cells' covariance.
+        """
+        count = 1 / squares[..., None, None]  # effective neighbours
+        local = (count * scatter + self.tau * self.overall) / (count + self.tau)
+        stretch = torch.exp(width / 2) * self.on + (1 - self.on)
+        local = local * stretch[:, None, :, None] * stretch[:, None, None, :]
+        square = self.on[:, None, :, None] * self.on[:, None, None, :]
+        outside = torch.diag_embed(1 - self.on)[:, None]
+        scale = self.scale if scale is None else scale
+        return scale * local * square + outside + self.floor + extra
+
+
+SELECT_PICKS, SELECT_RATE = 64, 0.05  # rows scored per step, Adam's rate
+
+
+def _select_widths(
+    kernels: _Kernels,
+    width: torch.Tensor,
+    z: torch.Tensor,
+    near: torch.Tensor,
+    apart: torch.Tensor,
+    scatter: torch.Tensor,
+    extra: torch.Tensor,
+    middle: torch.Tensor,
+    logit: torch.Tensor,
+    alive: torch.Tensor,
+    complete: torch.Tensor,
+    steps: int,
+) -> torch.Tensor:
+    """Each column's log bandwidth (b, c) maximising leave-one-out likelihood.
+
+    Each step scores up to SELECT_PICKS context rows complete in every task,
+    each under the other rows' kernels with it removed from their
+    neighbourhoods (weights renormalised) and its exact duplicates left out.
+    """
+    b, n, c = z.shape
+    on = kernels.on
+    rows = torch.nonzero(complete)[:, 0].cpu()
+    g = torch.Generator().manual_seed(0)
+    found = width.detach().clone().requires_grad_(True)
+    optimiser = torch.optim.Adam([found], lr=SELECT_RATE)
+    full = scatter.detach()
+    with torch.enable_grad():
+        for _ in range(steps):
+            picks = rows[torch.randperm(len(rows), generator=g)[:SELECT_PICKS]]
+            picks = picks.to(z.device)
+            k = picks.shape[0]
+            index = picks[None].expand(b, -1)
+            w = near.gather(2, index[:, None].expand(-1, n, -1)).transpose(1, 2)
+            a = apart.gather(2, index[:, None, :, None].expand(-1, n, -1, c))
+            a = a.transpose(1, 2)  # (b, k, j, c): row k's scores less row j's
+            own = a[..., :, None] * a[..., None, :] + _rows(extra, index)[:, :, None]
+            without = (full[:, None] - w[..., None, None] * own) / (1 - w)[
+                ..., None, None
+            ]
+            squares = ((near**2).sum(-1)[:, None] - w**2) / (1 - w) ** 2
+            cov = kernels.covariance(
+                found, without.flatten(1, 2), squares.flatten(1, 2),
+                extra.repeat(1, k, 1, 1), kernels.scale.repeat(1, k, 1, 1),
+            ).view(b, k, n, c, c)  # fmt: skip
+            scores = _rows(z, index)
+            diff = (scores[:, :, None] - middle[:, None]) * on[:, None, None]
+            chol = torch.linalg.cholesky(cov)
+            white = torch.linalg.solve_triangular(chol, diff[..., None], upper=False)
+            log_det = torch.log(torch.diagonal(chol, dim1=-2, dim2=-1)).sum(-1)
+            log_k = -0.5 * (white[..., 0] ** 2).sum(-1) - log_det
+            gap = (scores[:, :, None] - z[:, None]) * on[:, None, None]
+            itself = picks[:, None] == torch.arange(n, device=z.device)
+            same = (gap.abs() < 1e-9).all(-1) | itself | ~alive[:, None]
+            weight = logit[:, None].expand(-1, k, -1).masked_fill(same, -math.inf)
+            left = torch.logsumexp(log_k + weight, -1) - torch.logsumexp(weight, -1)
+            optimiser.zero_grad()
+            (-left.mean(1).sum()).backward()
+            optimiser.step()
+    return found.detach()
+
+
+def _rows(x: torch.Tensor, index: torch.Tensor) -> torch.Tensor:
+    """Rows ``index`` (b, k) of x (b, n, ...)."""
+    shape = (*index.shape, *([1] * (x.dim() - 2)))
+    return x.gather(1, index.view(shape).expand(-1, -1, *x.shape[2:]))
 
 
 class JointPFN(nn.Module):
