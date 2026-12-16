@@ -24,6 +24,12 @@ Variants, each adding to the one before:
   row, since each kernel's shape is the scatter of its neighbours, and exact
   duplicates of the scored row are left out, where the criterion has no
   maximum. No spare rows are used;
+- ``tails`` and ``both``: ``tuned`` and ``shapes`` with every kernel a
+  multivariate Student t instead of a Gaussian, its degrees of freedom tuned
+  per task. The t is closed under marginalising and conditioning as the
+  Gaussian is, so the joint stays exact, and it tends to the Gaussian as the
+  degrees of freedom grow; heavier tails can only help where rows fall far
+  from every kernel. Discrete cells keep the Gaussian's interval mass;
 - ``levels`` (discrete benchmark only): discrete columns scored by a
   mixed-data kernel instead of the Gaussian's mass over each level's interval.
   Within row i's kernel, level l of column j has probability
@@ -101,22 +107,66 @@ class Levels(Joint):
         return torch.where(counted[:, :, None], mixed, 0.0).sum(-1)
 
 
+@dataclass
+class Student(Joint):
+    """A Joint whose kernels are multivariate t with ``dof`` degrees of freedom.
+
+    The kernels' covariances are the t's scale matrices. Any subset of columns
+    of a t is a t with the same degrees of freedom and the subset's scale.
+    """
+
+    dof: torch.Tensor | None = None  # (b, 1) degrees of freedom, above 2
+
+    def __getitem__(self, index: slice) -> Student:
+        """The joints of the tasks ``index`` picks."""
+        return Student(*vars(super().__getitem__(index)).values(), self.dof[index])
+
+    def double(self) -> Student:
+        """The same joint in float64."""
+        return Student(*vars(super().double()).values(), self.dof.double())
+
+    def _gaussian(self, z: torch.Tensor, shown: torch.Tensor) -> torch.Tensor:
+        """Log t (b, m, K) of each kernel at the ``shown`` cells of scores z."""
+        on = shown[:, :, None].to(z.dtype)
+        loading = self.loading[:, None] * on[..., None]
+        cov = loading @ loading.mT + torch.diag_embed(
+            torch.where(on.bool(), self.noise[:, None], 1.0)
+        )
+        centred = (z[:, :, None] - self.mu[:, None]) * on
+        chol = torch.linalg.cholesky(cov)
+        white = torch.linalg.solve_triangular(chol, centred[..., None], upper=False)
+        white = white[..., 0]
+        logdet = 2 * torch.diagonal(chol, dim1=-2, dim2=-1).log().sum(-1)
+        d = shown.sum(-1, keepdim=True).to(z.dtype)  # (b, ., 1)
+        v = self.dof[:, None]  # (b, 1, 1)
+        return (
+            torch.lgamma((v + d) / 2) - torch.lgamma(v / 2)
+            - d / 2 * torch.log(v * math.pi) - logdet / 2
+            - (v + d) / 2 * torch.log1p((white**2).sum(-1) / v)
+        )  # fmt: skip
+
+
 class Knobs(nn.Module):
     """Per-task adjustments to the trained head's settings, zero meaning none.
 
     ``table`` shifts the head's six raw table settings and the log variance
     floor; ``column`` is each column's log bandwidth; ``levels`` the logits of
-    each discrete column's sharpness s and smoothing e.
+    each discrete column's sharpness s and smoothing e; ``dof`` the log of
+    the t kernels' degrees of freedom less two.
     """
 
     def __init__(self, b: int, c: int, variant: str) -> None:
         super().__init__()
-        rank = 2 if variant == "select" else VARIANTS.index(variant)
+        rank = {"select": 2, "tails": 1, "both": 2}.get(variant) or VARIANTS.index(
+            variant
+        )
         table = rank >= 1 and variant != "select"
         self.table = nn.Parameter(torch.zeros(b, 7)) if table else None
         self.column = nn.Parameter(torch.zeros(b, c)) if rank >= 2 else None
         start = torch.stack([torch.full((b, c), 2.0), torch.full((b, c), -3.0)])
         self.levels = nn.Parameter(start) if rank >= 3 else None
+        tails = variant in ("tails", "both")
+        self.dof = nn.Parameter(torch.full((b, 1), math.log(28.0))) if tails else None
 
 
 def neighbours(
@@ -246,6 +296,8 @@ def fit(
     joint = Joint(marginal, p.logit, p.middle * p.on[:, None], loading, noise)
     if discrete:
         joint = with_lattice(joint, context, everything, marginal.columns)
+    if knobs.dof is not None:
+        return Student(*vars(joint).values(), 2 + knobs.dof.exp())
     if knobs.levels is None:
         return joint
     sharp, smooth = torch.sigmoid(knobs.levels)

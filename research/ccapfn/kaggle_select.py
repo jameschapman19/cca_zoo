@@ -1,6 +1,7 @@
-"""Kaggle script: the leave-one-out bandwidth selector on the headroom tables.
+"""Kaggle script: headroom.py variants on one shard of the headroom tables.
 
-Runs headroom.py's ``base`` and ``select`` variants with the realistic run's
+Runs headroom.py's ``VARIANTS`` (by default the trained head and the
+leave-one-out bandwidth selector) with the realistic run's
 control TabJoint on one shard of the headroom test's tables, the same tasks,
 so the selector can be set against the trained head and the spare-row upper
 bound in results/headroom. ``SHARD`` names the shard; each is pushed as its own
@@ -12,6 +13,7 @@ import sys
 import urllib.request
 
 SHARD = "cont0"
+VARIANTS = "base,select"
 COMMIT = "pinned at push"
 BASE = (
     f"https://raw.githubusercontent.com/jameschapman19/cca_zoo/{COMMIT}/research/ccapfn"
@@ -41,7 +43,7 @@ urllib.request.urlretrieve(
 flags = ["--discrete"] if SHARD.startswith("disc") else []
 subprocess.run(
     [sys.executable, "headroom.py", "control.pt", f"{SHARD}.json",
-     "--tables", SHARDS[SHARD], "--variants", "base,select", "--threads", "4",
+     "--tables", SHARDS[SHARD], "--variants", VARIANTS, "--threads", "4",
      *flags],
     check=True,
 )  # fmt: skip
