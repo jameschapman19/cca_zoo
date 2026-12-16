@@ -16,6 +16,11 @@
      "joint": 0.1231,
      "given": 0.2014,
      "single": 0.3263
+    },
+    "select": {
+     "joint": 0.1441,
+     "given": 0.2358,
+     "single": 0.3828
     }
    },
    "diamonds": {
@@ -33,6 +38,11 @@
      "joint": 0.321,
      "given": 0.5394,
      "single": 0.7258
+    },
+    "select": {
+     "joint": 0.3404,
+     "given": 0.5725,
+     "single": 0.7876
     }
    },
    "forest_fires": {
@@ -50,6 +60,11 @@
      "joint": 0.0983,
      "given": 0.1487,
      "single": 0.1476
+    },
+    "select": {
+     "joint": 0.1481,
+     "given": 0.2252,
+     "single": 0.2454
     }
    },
    "grid_stability": {
@@ -67,6 +82,11 @@
      "joint": 0.1336,
      "given": 0.2775,
      "single": 0.7551
+    },
+    "select": {
+     "joint": 0.145,
+     "given": 0.2943,
+     "single": 0.7807
     }
    },
    "kin8nm": {
@@ -84,6 +104,11 @@
      "joint": 0.006,
      "given": 0.0079,
      "single": 0.0102
+    },
+    "select": {
+     "joint": 0.015,
+     "given": 0.0221,
+     "single": 0.0299
     }
    },
    "kings_county": {
@@ -101,6 +126,11 @@
      "joint": 0.1834,
      "given": 0.3091,
      "single": 0.5164
+    },
+    "select": {
+     "joint": 0.2018,
+     "given": 0.3358,
+     "single": 0.5701
     }
    },
    "miami_housing": {
@@ -118,6 +148,11 @@
      "joint": 0.4012,
      "given": 0.6575,
      "single": 0.791
+    },
+    "select": {
+     "joint": 0.4335,
+     "given": 0.7078,
+     "single": 0.8441
     }
    },
    "naval_propulsion_plant": {
@@ -135,6 +170,11 @@
      "joint": 0.1336,
      "given": 0.3763,
      "single": 0.4134
+    },
+    "select": {
+     "joint": 0.3693,
+     "given": 0.6667,
+     "single": 0.7045
     }
    },
    "pumadyn32nh": {
@@ -152,6 +192,11 @@
      "joint": 0.0073,
      "given": 0.0128,
      "single": 0.0113
+    },
+    "select": {
+     "joint": 0.0147,
+     "given": 0.0238,
+     "single": 0.0268
     }
    },
    "superconductivity": {
@@ -169,6 +214,11 @@
      "joint": 0.3341,
      "given": 0.4832,
      "single": 0.5568
+    },
+    "select": {
+     "joint": 0.3589,
+     "given": 0.5147,
+     "single": 0.5798
     }
    },
    "video_transcoding": {
@@ -186,6 +236,11 @@
      "joint": 0.1466,
      "given": 0.2479,
      "single": 0.1086
+    },
+    "select": {
+     "joint": 0.776,
+     "given": 0.9927,
+     "single": 1.0172
     }
    },
    "white_wine": {
@@ -203,6 +258,11 @@
      "joint": 0.0167,
      "given": 0.0375,
      "single": 0.0554
+    },
+    "select": {
+     "joint": 0.0218,
+     "given": 0.045,
+     "single": 0.0625
     }
    }
   },
@@ -221,12 +281,26 @@
     "joint": 0.1336,
     "given": 0.2627,
     "single": 0.3699
+   },
+   "select": {
+    "joint": 0.1749,
+    "given": 0.315,
+    "single": 0.575
    }
   },
   "share of the gap closed": {
    "base": 0.0,
    "tuned": 0.066,
-   "shapes": 0.141
+   "shapes": 0.141,
+   "select": -0.003
+  },
+  "share of the per-column gain the selector recovers": {
+   "california_housing": -0.04,
+   "forest_fires": 0.02,
+   "miami_housing": 0.67,
+   "naval_propulsion_plant": 0.12,
+   "superconductivity": -0.05,
+   "video_transcoding": 0.41
   }
  },
  "discrete": {
@@ -251,6 +325,11 @@
      "joint": 0.1423,
      "given": 0.2795,
      "single": 0.3357
+    },
+    "select": {
+     "joint": 0.2549,
+     "given": 0.4576,
+     "single": 0.4977
     }
    },
    "abalone": {
@@ -273,6 +352,11 @@
      "joint": 0.1714,
      "given": 0.1677,
      "single": 0.2203
+    },
+    "select": {
+     "joint": 0.247,
+     "given": 0.2392,
+     "single": 0.226
     }
    },
    "airfoil_self_noise": {
@@ -295,6 +379,11 @@
      "joint": 0.1434,
      "given": 0.4792,
      "single": 0.6339
+    },
+    "select": {
+     "joint": 0.37,
+     "given": 0.7132,
+     "single": 1.0698
     }
    },
    "cpu_activity": {
@@ -317,6 +406,11 @@
      "joint": 0.2377,
      "given": 0.3273,
      "single": 0.3881
+    },
+    "select": {
+     "joint": 0.2717,
+     "given": 0.3616,
+     "single": 0.428
     }
    },
    "diamonds": {
@@ -339,6 +433,11 @@
      "joint": 0.5897,
      "given": 1.0102,
      "single": 1.2268
+    },
+    "select": {
+     "joint": 0.6641,
+     "given": 1.0222,
+     "single": 1.2508
     }
    },
    "energy_efficiency": {
@@ -361,6 +460,11 @@
      "joint": -0.2133,
      "given": 0.0489,
      "single": 0.3484
+    },
+    "select": {
+     "joint": -0.0058,
+     "given": 0.2096,
+     "single": 0.2747
     }
    },
    "fifa": {
@@ -383,6 +487,11 @@
      "joint": 0.188,
      "given": 0.2532,
      "single": 0.3006
+    },
+    "select": {
+     "joint": 0.2591,
+     "given": 0.3145,
+     "single": 0.3516
     }
    },
    "fps_benchmark": {
@@ -405,6 +514,11 @@
      "joint": 0.013,
      "given": 0.4427,
      "single": 0.5583
+    },
+    "select": {
+     "joint": 0.8291,
+     "given": 1.2605,
+     "single": 1.3212
     }
    },
    "naval_propulsion_plant": {
@@ -427,6 +541,11 @@
      "joint": 0.0298,
      "given": 0.2277,
      "single": 0.1779
+    },
+    "select": {
+     "joint": 0.3748,
+     "given": 0.6465,
+     "single": 0.5485
     }
    },
    "student_performance_por": {
@@ -449,6 +568,11 @@
      "joint": -0.0417,
      "given": -0.0218,
      "single": -0.0191
+    },
+    "select": {
+     "joint": -0.0545,
+     "given": -0.0371,
+     "single": -0.0382
     }
    },
    "video_transcoding": {
@@ -471,6 +595,11 @@
      "joint": 0.2724,
      "given": 0.446,
      "single": 0.4932
+    },
+    "select": {
+     "joint": 0.7281,
+     "given": 0.9649,
+     "single": 1.0439
     }
    }
   },
@@ -494,13 +623,31 @@
     "joint": 0.1434,
     "given": 0.2795,
     "single": 0.3484
+   },
+   "select": {
+    "joint": 0.2717,
+    "given": 0.4576,
+    "single": 0.4977
    }
   },
   "share of the gap closed": {
    "base": 0.0,
    "tuned": 0.078,
    "shapes": 0.588,
-   "levels": 0.602
+   "levels": 0.602,
+   "select": 0.038
+  },
+  "share of the per-column gain the selector recovers": {
+   "Moneyball": 0.03,
+   "abalone": -0.25,
+   "airfoil_self_noise": 0.56,
+   "cpu_activity": 0.02,
+   "diamonds": -0.28,
+   "energy_efficiency": 0.46,
+   "fifa": -0.02,
+   "fps_benchmark": 0.23,
+   "naval_propulsion_plant": 0.07,
+   "video_transcoding": 0.54
   }
  }
 }

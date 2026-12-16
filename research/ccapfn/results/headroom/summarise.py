@@ -21,12 +21,13 @@ QUERIES = ("joint", "given", "single")
 FEWEST = 64  # spare rows below which a setting's tuning is not trusted
 INK, MUTED, GRID = "#1F2328", "#6E7781", "#EAEEF2"
 COLOURS = {"base": "#8C959F", "tuned": "#C4661F", "shapes": "#2F6DB5",
-           "levels": "#1F7A4D"}  # fmt: skip
+           "levels": "#1F7A4D", "select": "#8250DF"}  # fmt: skip
 NAMES = {
     "base": "trained head",
     "tuned": "+ best table settings",
     "shapes": "+ a bandwidth per column",
     "levels": "+ level kernel for discrete columns",
+    "select": "bandwidth per column chosen from the context",
 }
 
 
@@ -81,7 +82,21 @@ def benchmark(name: str, base: Path) -> dict:
         )
         for v in variants
     }
-    return {"tables": tables, "median": median, "share of the gap closed": closed}
+    recovered = {
+        t: round(
+            (tables[t]["base"]["joint"] - tables[t]["select"]["joint"])
+            / (tables[t]["base"]["joint"] - tables[t]["shapes"]["joint"]),
+            2,
+        )
+        for t in tables
+        if tables[t]["base"]["joint"] - tables[t]["shapes"]["joint"] > 0.02
+    }
+    return {
+        "tables": tables,
+        "median": median,
+        "share of the gap closed": closed,
+        "share of the per-column gain the selector recovers": recovered,
+    }
 
 
 def plot(result: dict) -> None:
@@ -108,7 +123,8 @@ def plot(result: dict) -> None:
         ax.tick_params(colors=MUTED)
         ax.grid(axis="x", color=GRID, lw=0.8)
         ax.set_axisbelow(True)
-    axes[1].legend(frameon=False, loc="lower right", fontsize=9)
+    handles, labels = axes[1].get_legend_handles_labels()
+    axes[0].legend(handles, labels, frameon=False, loc="lower right", fontsize=9)
     fig.tight_layout()
     fig.savefig(HERE / "headroom.png", dpi=200)
 
@@ -121,7 +137,11 @@ def main() -> None:
     }
     (HERE / "summary.json").write_text(json.dumps(result, indent=1))
     for bench, found in result.items():
-        print(bench, json.dumps(found["median"]), found["share of the gap closed"])
+        print(bench, {v: m["joint"] for v, m in found["median"].items()})
+        print("  gap closed", found["share of the gap closed"])
+        print(
+            "  recovered", found["share of the per-column gain the selector recovers"]
+        )
     plot(result)
 
 

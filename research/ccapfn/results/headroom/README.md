@@ -40,3 +40,18 @@ This tunes on spare rows from the very table being scored, so it is optimistic: 
 ## What follows
 
 The per-column bandwidth is now built into `KernelHead` (`head.shape`, zero-initialised so old checkpoints load unchanged). Before any GPU run, a short CPU training run warm-started from the control checkpoint has to show the head learns these bandwidths from the context and moves the real-table gap by at least 0.02 in the median.
+
+## The bandwidth selector (select)
+
+`select` is a candidate for the head itself, not an upper bound. It chooses each column's bandwidth from the context alone, by leave-one-out likelihood: the widths that make each context row most probable under the other rows' kernels, with those kernels rebuilt without the scored row (each kernel's shape is the scatter of its neighbours, so leaving that in leaks the row) and exact duplicates of the scored row left out. No spare rows and no training. It was checked against a brute-force refit without each row, and run on Kaggle CPU (`kaggle_select.py`, commit 8fada4c) on the same tasks, with the base scores reproducing exactly.
+
+| Benchmark | base | select | shapes (upper bound) |
+|---|---|---|---|
+| Continuous: median lead | 0.174 | 0.175 | 0.134 |
+| Continuous: mean lead | 0.291 | 0.247 | 0.159 |
+| Discrete kept: median lead | 0.273 | 0.272 | 0.159 |
+| Discrete kept: mean lead | 0.460 | 0.358 | 0.140 |
+
+Share of the upper bound's per-column gain the selector recovers, on tables where that gain exceeds 0.02: video transcoding 41% (continuous) and 54% (discrete), miami housing 67%, airfoil 56%, energy efficiency 46%, fps benchmark 23%, naval propulsion 7–12%. Elsewhere it changes the lead by at most 0.02, slightly worse on diamonds and abalone (0.02).
+
+**Verdict against the pre-set rule: fail on the median, pass on the hard tables only in part.** The median doesn't move because the gain is concentrated: four or five tables gain 0.07–0.45 nats per cell, and the rest have nothing to gain from per-column widths. The mean lead falls by 0.04 (continuous) and 0.10 (discrete). Half the upper bound is reached on miami housing, airfoil and video transcoding (discrete), not on fps benchmark or naval propulsion.
