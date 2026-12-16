@@ -1304,14 +1304,22 @@ def _select_widths(
     Each step scores up to SELECT_PICKS context rows complete in every task,
     each under the other rows' kernels with it removed from their
     neighbourhoods (weights renormalised) and its exact duplicates left out.
+    A kernel whose whole neighbourhood is the left-out row has none left, so
+    it is left out too. The subtraction runs in float64, where it stays
+    positive semidefinite.
     """
+    dtype = width.dtype
+    kernels = _Kernels(*(x.double() for x in vars(kernels).values()))
+    z, near, apart, extra, middle, logit = (
+        x.double() for x in (z, near, apart, extra, middle, logit)
+    )
     b, n, c = z.shape
     on = kernels.on
     rows = torch.nonzero(complete)[:, 0].cpu()
     g = torch.Generator().manual_seed(0)
-    found = width.detach().clone().requires_grad_(True)
+    found = width.detach().double().requires_grad_(True)
     optimiser = torch.optim.Adam([found], lr=SELECT_RATE)
-    full = scatter.detach()
+    full = scatter.detach().double()
     with torch.enable_grad():
         for _ in range(steps):
             picks = rows[torch.randperm(len(rows), generator=g)[:SELECT_PICKS]]
@@ -1319,6 +1327,8 @@ def _select_widths(
             k = picks.shape[0]
             index = picks[None].expand(b, -1)
             w = near.gather(2, index[:, None].expand(-1, n, -1)).transpose(1, 2)
+            lonely = w > 1 - 1e-6  # (b, k, j): row k is all of j's neighbourhood
+            w = w.masked_fill(lonely, 0)
             a = apart.gather(2, index[:, None, :, None].expand(-1, n, -1, c))
             a = a.transpose(1, 2)  # (b, k, j, c): row k's scores less row j's
             own = a[..., :, None] * a[..., None, :] + _rows(extra, index)[:, :, None]
@@ -1338,13 +1348,13 @@ def _select_widths(
             log_k = -0.5 * (white[..., 0] ** 2).sum(-1) - log_det
             gap = (scores[:, :, None] - z[:, None]) * on[:, None, None]
             itself = picks[:, None] == torch.arange(n, device=z.device)
-            same = (gap.abs() < 1e-9).all(-1) | itself | ~alive[:, None]
+            same = (gap.abs() < 1e-9).all(-1) | itself | ~alive[:, None] | lonely
             weight = logit[:, None].expand(-1, k, -1).masked_fill(same, -math.inf)
             left = torch.logsumexp(log_k + weight, -1) - torch.logsumexp(weight, -1)
             optimiser.zero_grad()
             (-left.mean(1).sum()).backward()
             optimiser.step()
-    return found.detach()
+    return found.detach().to(dtype)
 
 
 def _rows(x: torch.Tensor, index: torch.Tensor) -> torch.Tensor:
