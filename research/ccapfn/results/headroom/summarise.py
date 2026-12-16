@@ -21,13 +21,16 @@ QUERIES = ("joint", "given", "single")
 FEWEST = 64  # spare rows below which a setting's tuning is not trusted
 INK, MUTED, GRID = "#1F2328", "#6E7781", "#EAEEF2"
 COLOURS = {"base": "#8C959F", "tuned": "#C4661F", "shapes": "#2F6DB5",
-           "levels": "#1F7A4D", "select": "#8250DF"}  # fmt: skip
+           "levels": "#1F7A4D", "select": "#8250DF", "tails": "#B35900",
+           "both": "#0B3D91"}  # fmt: skip
 NAMES = {
     "base": "trained head",
     "tuned": "+ best table settings",
     "shapes": "+ a bandwidth per column",
     "levels": "+ level kernel for discrete columns",
     "select": "bandwidth per column chosen from the context",
+    "tails": "+ best table settings, Student t kernels",
+    "both": "+ a bandwidth per column, Student t kernels",
 }
 
 

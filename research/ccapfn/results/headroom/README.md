@@ -55,3 +55,21 @@ The per-column bandwidth is now built into `KernelHead` (`head.shape`, zero-init
 Share of the upper bound's per-column gain the selector recovers, on tables where that gain exceeds 0.02: video transcoding 41% (continuous) and 54% (discrete), miami housing 67%, airfoil 56%, energy efficiency 46%, fps benchmark 23%, naval propulsion 7–12%. Elsewhere it changes the lead by at most 0.02, slightly worse on diamonds and abalone (0.02).
 
 **Verdict against the pre-set rule: fail on the median, pass on the hard tables only in part.** The median doesn't move because the gain is concentrated: four or five tables gain 0.07–0.45 nats per cell, and the rest have nothing to gain from per-column widths. The mean lead falls by 0.04 (continuous) and 0.10 (discrete). Half the upper bound is reached on miami housing, airfoil and video transcoding (discrete), not on fps benchmark or naval propulsion.
+
+## Student t kernels (tails, both)
+
+`tails` swaps each Gaussian kernel for a multivariate Student t with one degrees-of-freedom setting per task, on top of `tuned`; `both` does the same on top of `shapes`. The t is closed under marginalising and conditioning, so every answer stays exact and consistent; as the degrees of freedom grow it becomes the Gaussian, so it can only help an upper bound. Same tasks, spare rows and tuning as above (`kaggle_select.py` with `VARIANTS="base,tails,both"`, commit 5eaa4ed); base scores reproduce within 4e-5.
+
+| Benchmark | base | tuned | tails | shapes | both |
+|---|---|---|---|---|---|
+| Continuous: median lead | 0.174 | 0.162 | 0.127 | 0.134 | 0.086 |
+| Continuous: mean lead | 0.291 | 0.244 | 0.194 | 0.159 | 0.048 |
+| Discrete kept: median lead | 0.273 | 0.225 | 0.202 | 0.159 | −0.072 |
+| Discrete kept: mean lead | 0.460 | 0.397 | 0.365 | 0.140 | 0.002 |
+
+- **Heavy tails and per-column widths are complements.** Either alone closes part of the gap; together they close far more than the sum on the near-deterministic tables: video transcoding goes from TabPFN leading by 1.22 to us leading by 0.80 (continuous), fps benchmark from 1.06 to −0.23, airfoil from 0.59 to −0.13, naval propulsion from 0.40 to −0.01. A kernel that is thin along a near-exact relation gives rows slightly off it almost no density unless its tails are heavy.
+- **Tails alone help where widths don't.** Superconductivity's lead falls from 0.36 to 0.24 with tails and barely moves with widths; the same holds less strongly for naval propulsion and kings county.
+- **Still untouched:** diamonds (0.33 continuous, 0.56 discrete), kings county (0.17), grid stability (0.13), california housing (0.12). Nothing about kernel shape moves these, which points at the marginals or at TabPFN's features rather than the head's family.
+- **One unstable setting:** forest fires at 256 rows, where spare-row tuning of per-column widths overfits (one task scores −630); the summary drops settings with fewer than 64 spare rows, which covers it.
+
+With discrete columns kept, the upper bound puts the median table ahead of chained TabPFN. That is an upper bound, tuned on 256 spare rows of each table. The realisable version extends the selector to choose the degrees of freedom from the context too, by the same leave-one-out likelihood, and is the next CPU test.
