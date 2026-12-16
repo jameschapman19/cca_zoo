@@ -16,6 +16,14 @@ Variants, each adding to the one before:
   variance floor;
 - ``shapes``: a bandwidth per column, so a kernel can be thin along some
   columns and wide along others;
+- ``select``: not an upper bound but a candidate for the head itself. The
+  bandwidth per column is chosen from the context alone, as the widths that
+  make each context row most probable under the kernels of the other rows
+  (leave-one-out likelihood cross-validation; Habbema, Hermans and van den
+  Broek 1974; Duin 1976). The other kernels are rebuilt without the scored
+  row, since each kernel's shape is the scatter of its neighbours, and exact
+  duplicates of the scored row are left out, where the criterion has no
+  maximum. No spare rows are used;
 - ``levels`` (discrete benchmark only): discrete columns scored by a
   mixed-data kernel instead of the Gaussian's mass over each level's interval.
   Within row i's kernel, level l of column j has probability
@@ -46,6 +54,7 @@ from torch import nn
 SPARE = 256  # rows of the table each task's settings are fitted to
 STEPS, RATE = 80, 0.05  # Adam steps and rate for each task's settings
 VARIANTS = ("base", "tuned", "shapes", "levels")
+PICKS = 64  # context rows each leave-one-out step scores
 WIDTHS, ROWS, TASKS, HELD = (4, 8), (64, 256), 16, 64
 
 
@@ -102,8 +111,9 @@ class Knobs(nn.Module):
 
     def __init__(self, b: int, c: int, variant: str) -> None:
         super().__init__()
-        rank = VARIANTS.index(variant)
-        self.table = nn.Parameter(torch.zeros(b, 7)) if rank >= 1 else None
+        rank = 2 if variant == "select" else VARIANTS.index(variant)
+        table = rank >= 1 and variant != "select"
+        self.table = nn.Parameter(torch.zeros(b, 7)) if table else None
         self.column = nn.Parameter(torch.zeros(b, c)) if rank >= 2 else None
         start = torch.stack([torch.full((b, c), 2.0), torch.full((b, c), -3.0)])
         self.levels = nn.Parameter(start) if rank >= 3 else None
@@ -126,6 +136,92 @@ def neighbours(
     return torch.softmax(logits.masked_fill(alone | ~alive[:, None], -math.inf), -1)
 
 
+@dataclass
+class Pieces:
+    """What KernelHead.fit builds before the kernels' covariances."""
+
+    z: torch.Tensor  # (b, n, c) the context's scores, missing ones imputed
+    alive: torch.Tensor  # (b, n) rows that are kernels
+    on: torch.Tensor  # (b, c) existing columns
+    near: torch.Tensor  # (b, n, n) each row's neighbourhood
+    apart: torch.Tensor  # (b, n, n, c) row j's scores less row i's
+    extra: torch.Tensor  # (b, n, c, c) imputed cells' conditional covariance
+    overall: torch.Tensor  # (b, 1, c, c)
+    tau: torch.Tensor  # (b, 1, 1, 1) the local scatter's shrinkage strength
+    stretch: torch.Tensor  # (b, c) each column's bandwidth, as a scale
+    scale: torch.Tensor  # (b, n, 1, 1) each row's bandwidth
+    floor: torch.Tensor  # (b, 1, c, c) the variance floor
+    middle: torch.Tensor  # (b, n, c) the kernels' centres
+    logit: torch.Tensor  # (b, n) the kernels' log weights
+
+
+def pieces(
+    head: nn.Module, inputs: tuple, knobs: Knobs, observed: torch.Tensor
+) -> Pieces:
+    """KernelHead.fit's settings and neighbourhoods, with the knobs applied."""
+    marginal, tokens, rows, context, _ = inputs
+    dtype = torch.float64
+    columns, c = marginal.columns, context.shape[2]
+    z, on = marginal(context)[0].to(dtype), columns.to(dtype)
+    pooled = (tokens * on[..., None]).sum(1) / on.sum(1, keepdim=True)
+    rows, held = rows.to(dtype), (observed & columns[:, None]).to(dtype)
+    alive = held.any(-1)
+    size = torch.log(alive.sum(1, keepdim=True).to(dtype) / 128)
+    raw = head.prior(pooled) + head.rate(pooled) * size
+    floor = torch.full((z.shape[0], 1), math.log(1e-4), dtype=dtype)
+    if knobs.table is not None:
+        raw = raw + knobs.table[:, :6]
+        floor = floor + knobs.table[:, 6:]
+    kappa, tau0, tau = (nn.functional.softplus(raw[:, :3]) + 0.01).split(1, -1)
+    shrink = torch.sigmoid(raw[:, 3:4])[..., None]
+    bandwidth, reach = raw[:, 4:].exp().split(1, -1)
+    bandwidth = bandwidth * torch.exp(-2 * size / (on.sum(1, keepdim=True) + 4))
+    row = (rows * held[..., None]).sum(2) / held.sum(2).clamp_min(1)[..., None]
+    square = on[:, None, :, None] * on[:, None, None, :]
+    outside = torch.diag_embed(1 - on)[:, None]
+    seen = observed | ~columns[:, None]
+    centre, overall, z, extra = _gaussian_em(z, seen, alive.to(dtype), kappa, tau0)
+    centre, overall = centre[:, None], overall[:, None] * square + outside
+    column = head.shape(tokens.to(dtype))[..., 0] + (
+        0 if knobs.column is None else knobs.column
+    )
+    weight_logit, spread = head.row(row).unbind(-1)
+    return Pieces(
+        z, alive, on, neighbours(head, row, z, alive, on, reach),
+        z[:, None] - z[:, :, None], extra, overall, tau[..., None, None],
+        torch.exp(column / 2) * on + (1 - on),
+        (bandwidth * spread.exp())[..., None, None],
+        floor.exp()[..., None, None] * torch.eye(c, dtype=dtype),
+        centre + shrink * (z - centre), weight_logit.masked_fill(~alive, -math.inf),
+    )  # fmt: skip
+
+
+def covariance(
+    p: Pieces,
+    scatter: torch.Tensor,
+    squares: torch.Tensor,
+    extra: torch.Tensor,
+    scale: torch.Tensor,
+) -> torch.Tensor:
+    """Kernel covariances (b, m, c, c) from each kernel's neighbourhood scatter.
+
+    ``squares`` (b, m) is each neighbourhood's sum of squared weights, ``scale``
+    (b, m, 1, 1) each kernel's bandwidth.
+    """
+    count = 1 / squares[..., None, None]
+    local = (count * scatter + p.tau * p.overall) / (count + p.tau)
+    local = local * p.stretch[:, None, :, None] * p.stretch[:, None, None, :]
+    square = p.on[:, None, :, None] * p.on[:, None, None, :]
+    outside = torch.diag_embed(1 - p.on)[:, None]
+    return scale * local * square + outside + p.floor + extra
+
+
+def rows_at(x: torch.Tensor, index: torch.Tensor) -> torch.Tensor:
+    """Rows ``index`` (b, k) of x (b, n, ...)."""
+    shape = (*index.shape, *([1] * (x.dim() - 2)))
+    return x.gather(1, index.view(shape).expand(-1, -1, *x.shape[2:]))
+
+
 def fit(
     head: nn.Module,
     inputs: tuple,
@@ -138,59 +234,62 @@ def fit(
     With ``discrete``, the context's lattice columns are scored as levels.
     Only the context rows ``kernels`` (n,) marks, if given, become kernels.
     """
-    marginal, tokens, rows, context, everything = inputs
+    marginal, _, _, context, everything = inputs
     observed = everything if kernels is None else everything & kernels[:, None]
-    dtype = torch.float64
-    columns, (b, n, c) = marginal.columns, context.shape
-    z, on = marginal(context)[0].to(dtype), columns.to(dtype)
-    pooled = (tokens * on[..., None]).sum(1) / on.sum(1, keepdim=True)
-    rows, held = rows.to(dtype), (observed & columns[:, None]).to(dtype)
-    alive = held.any(-1)
-    size = torch.log(alive.sum(1, keepdim=True).to(dtype) / 128)
-    raw = head.prior(pooled) + head.rate(pooled) * size
-    floor = torch.full((b, 1), math.log(1e-4), dtype=dtype)
-    if knobs.table is not None:
-        raw = raw + knobs.table[:, :6]
-        floor = floor + knobs.table[:, 6:]
-    kappa, tau0, tau = (nn.functional.softplus(raw[:, :3]) + 0.01).split(1, -1)
-    shrink = torch.sigmoid(raw[:, 3:4])[..., None]
-    bandwidth, reach = raw[:, 4:].exp().split(1, -1)
-    bandwidth = bandwidth * torch.exp(-2 * size / (on.sum(1, keepdim=True) + 4))
-    row = (rows * held[..., None]).sum(2) / held.sum(2).clamp_min(1)[..., None]
-    square = on[:, None, :, None] * on[:, None, None, :]
-    outside = torch.diag_embed(1 - on)[:, None]
-    eye = torch.eye(c, dtype=dtype)
-    seen = observed | ~columns[:, None]
-    centre, overall, z, extra = _gaussian_em(z, seen, alive.to(dtype), kappa, tau0)
-    centre, overall = centre[:, None], overall[:, None] * square + outside
-    near = neighbours(head, row, z, alive, on, reach)
-    apart = z[:, None] - z[:, :, None]
-    scatter = torch.einsum("bij,bijc,bijd->bicd", near, apart, apart)
-    scatter = scatter + (near @ extra.flatten(2)).view(b, n, c, c)
-    count = 1 / (near**2).sum(-1)[..., None, None]
-    strength = tau[..., None, None]
-    local = (count * scatter + strength * overall) / (count + strength)
-    column = head.shape(tokens.to(dtype))[..., 0] + (
-        0 if knobs.column is None else knobs.column
-    )
-    stretch = torch.exp(column / 2) * on + (1 - on)
-    local = local * stretch[:, None, :, None] * stretch[:, None, None, :]
-    weight_logit, spread = head.row(row).unbind(-1)
-    scale = (bandwidth * spread.exp())[..., None, None]
-    noise_floor = floor.exp()[..., None, None] * eye
-    cov = scale * local * square + outside + noise_floor + extra
-    middle = centre + shrink * (z - centre)
-    logit = weight_logit.masked_fill(~alive, -math.inf)
-    loading = torch.linalg.cholesky(cov) * on[:, None, :, None]
-    noise = torch.full_like(middle, JITTER)
-    joint = Joint(marginal, logit, middle * on[:, None], loading, noise)
+    b, n, c = context.shape
+    p = pieces(head, inputs, knobs, observed)
+    scatter = torch.einsum("bij,bijc,bijd->bicd", p.near, p.apart, p.apart)
+    extra = (p.near @ p.extra.flatten(2)).view(b, n, c, c)
+    cov = covariance(p, scatter + extra, (p.near**2).sum(-1), p.extra, p.scale)
+    loading = torch.linalg.cholesky(cov) * p.on[:, None, :, None]
+    noise = torch.full_like(p.middle, JITTER)
+    joint = Joint(marginal, p.logit, p.middle * p.on[:, None], loading, noise)
     if discrete:
-        joint = with_lattice(joint, context, everything, columns)
+        joint = with_lattice(joint, context, everything, marginal.columns)
     if knobs.levels is None:
         return joint
     sharp, smooth = torch.sigmoid(knobs.levels)
-    return Levels(*vars(joint).values(), context.to(dtype),
-                  observed & columns[:, None], sharp, smooth)  # fmt: skip
+    return Levels(*vars(joint).values(), context.to(torch.float64),
+                  observed & marginal.columns[:, None], sharp, smooth)  # fmt: skip
+
+
+def left_out(
+    head: nn.Module, inputs: tuple, knobs: Knobs, picks: torch.Tensor
+) -> torch.Tensor:
+    """Leave-one-out log density (b, k) of the complete context rows ``picks``.
+
+    Row k is scored, in normal scores, under every other row's kernel rebuilt
+    without row k in its neighbourhood, and with the weights renormalised.
+    Rows identical to row k are left out of its mixture.
+    """
+    _, _, _, context, everything = inputs
+    p = pieces(head, inputs, knobs, everything)
+    b, n, c = context.shape
+    k = picks.shape[0]
+    index = picks[None].expand(b, -1)
+    # Neighbourhood of row j without row k: w_jk removed, the rest renormalised.
+    w = p.near.gather(2, index[:, None].expand(-1, n, -1)).transpose(1, 2)  # (b, k, j)
+    a = p.apart.gather(2, index[:, None, :, None].expand(-1, n, -1, c)).transpose(1, 2)
+    full = torch.einsum("bij,bijc,bijd->bicd", p.near, p.apart, p.apart)
+    full = full + (p.near @ p.extra.flatten(2)).view(b, n, c, c)
+    own = a[..., :, None] * a[..., None, :] + rows_at(p.extra, index)[:, :, None]
+    without = (full[:, None] - w[..., None, None] * own) / (1 - w)[..., None, None]
+    squares = ((p.near**2).sum(-1)[:, None] - w**2) / (1 - w) ** 2
+    cov = covariance(
+        p, without.flatten(1, 2), squares.flatten(1, 2),
+        p.extra.repeat(1, k, 1, 1), p.scale.repeat(1, k, 1, 1),
+    ).view(b, k, n, c, c)  # fmt: skip
+    diff = (rows_at(p.z, index)[:, :, None] - p.middle[:, None]) * p.on[:, None, None]
+    chol = torch.linalg.cholesky(cov)
+    solved = torch.linalg.solve_triangular(chol, diff[..., None], upper=False)[..., 0]
+    log_det = torch.log(torch.diagonal(chol, dim1=-2, dim2=-1)).sum(-1)
+    columns = p.on.sum(1)[:, None, None]
+    log_k = -0.5 * (solved**2).sum(-1) - log_det - 0.5 * columns * math.log(2 * math.pi)
+    gap = (rows_at(p.z, index)[:, :, None] - p.z[:, None]) * p.on[:, None, None]
+    itself = picks[:, None] == torch.arange(n)
+    same = (gap.abs() < 1e-9).all(-1) | itself | ~p.alive[:, None]
+    logit = p.logit[:, None].expand(-1, k, -1).masked_fill(same, -math.inf)
+    return torch.logsumexp(log_k + logit, -1) - torch.logsumexp(logit, -1)
 
 
 def validation(
@@ -244,11 +343,18 @@ def tune(
     context, columns = inputs[3], inputs[0].columns
     knobs = Knobs(context.shape[0], context.shape[2], variant).double()
     trained = list(knobs.parameters())
+    complete = (inputs[4] | ~columns[:, None]).all(-1).all(0).nonzero()[:, 0]
+    g = torch.Generator().manual_seed(0)
     if trained:
         optimiser = torch.optim.Adam(trained, lr=RATE)
         for _ in range(STEPS):
-            joint = fit(head, inputs, knobs, discrete)
-            loss = -(joint.log_prob(spare).mean(1) / columns.sum(1)).sum()
+            if variant == "select":
+                picks = complete[torch.randperm(len(complete), generator=g)[:PICKS]]
+                score = left_out(head, inputs, knobs, picks)
+                loss = -(score.mean(1) / columns.sum(1)).sum()
+            else:
+                joint = fit(head, inputs, knobs, discrete)
+                loss = -(joint.log_prob(spare).mean(1) / columns.sum(1)).sum()
             optimiser.zero_grad()
             loss.backward()
             optimiser.step()
@@ -264,6 +370,7 @@ def main() -> None:
     parser.add_argument("--tables", required=True, help="comma-separated names")
     parser.add_argument("--cache", default="openml_cache")
     parser.add_argument("--discrete", action="store_true")
+    parser.add_argument("--variants", help="comma-separated, default every one")
     args = parser.parse_args()
     torch.set_num_threads(1)
     model = load(Path(args.checkpoint))
@@ -271,6 +378,8 @@ def main() -> None:
     names = args.tables.split(",")
     found = evaluate_real.fetch(Path(args.cache))
     variants = VARIANTS if args.discrete else VARIANTS[:3]
+    if args.variants:
+        variants = tuple(args.variants.split(","))
     results = {}
     for name in names:
         path, ignored = found[name]
