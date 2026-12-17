@@ -10,7 +10,6 @@ Run from research/ccapfn: python results/ablation/summarise.py
 
 import json
 import statistics as st
-import sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -19,11 +18,9 @@ import numpy as np
 
 HERE = Path(__file__).parent
 RESULTS = HERE.parent
-sys.path.insert(0, str(RESULTS.parent))
-from headroom import KNOCKOUTS  # noqa: E402
 
 KEEP = 0.01  # median cost above which a component stays
-INK, MUTED, GRID, DOT, LINE = "#1F2328", "#6E7781", "#EAEEF2", "#2F6DB5", "#C4661F"
+INK, MUTED, GRID, BLUE, ORANGE = "#1F2328", "#6E7781", "#EAEEF2", "#2F6DB5", "#C4661F"
 
 
 def baselines(name: str) -> dict:
@@ -76,29 +73,60 @@ def main() -> None:
         }
         print(name, len(found["full"]), "tables", median)
     (HERE / "summary.json").write_text(json.dumps(result, indent=1))
-    fig, axes = plt.subplots(1, len(result), figsize=(13.33, 5.6), squeeze=False)
-    titles = {"real": "Continuous columns", "discrete": "Discrete columns kept"}
-    for ax, (name, found) in zip(axes[0], result.items(), strict=True):
-        order = sorted(found["median cost"], key=found["median cost"].get)
+    short = {
+        "attention": "no learned attention in neighbourhoods",
+        "distance": "no distance in neighbourhoods",
+        "local": "no neighbourhood shape (table's covariance)",
+        "pooling": "no shrinkage of the neighbourhood shape",
+        "centre": "no pull towards the table's centre",
+        "weights": "equal row weights",
+        "spread": "one bandwidth per table",
+        "rate": "no row-count slopes",
+    }
+    styles = {
+        "real": ("Continuous columns", BLUE, 0.17),
+        "discrete": ("Discrete columns kept", ORANGE, -0.17),
+    }
+    order = sorted(
+        short, key=lambda k: -max(f["median cost"][k] for f in result.values())
+    )
+    fig, ax = plt.subplots(figsize=(13.33, 5.6))
+    for name, found in result.items():
+        title, colour, shift = styles[name]
         for i, k in enumerate(order):
-            values = list(found["tables"][k].values())
-            ax.scatter(np.clip(values, -0.2, 1.0), np.full(len(values), i), s=14,
-                       color=DOT, alpha=0.45, lw=0)  # fmt: skip
-            ax.plot(
-                [found["median cost"][k]] * 2, [i - 0.3, i + 0.3], color=LINE, lw=2.5
-            )
-        ax.axvline(0, color=INK, lw=1)
-        ax.axvline(KEEP, color=MUTED, lw=1, ls=(0, (3, 3)))
-        ax.set_yticks(range(len(order)), [KNOCKOUTS[k] for k in order], fontsize=8.5)
-        ax.set_xlabel(
-            "extra nats per cell lost with it switched off (clipped at 1)", color=INK
-        )
-        ax.set_title(titles[name], loc="left", color=INK, fontsize=12)
-        ax.spines[["top", "right"]].set_visible(False)
-        ax.tick_params(colors=MUTED)
-        ax.grid(axis="x", color=GRID, lw=0.8)
-        ax.set_axisbelow(True)
-    axes[0][0].text(KEEP, -0.9, " keep line, 0.01", color=MUTED, fontsize=8)
+            values = np.clip(list(found["tables"][k].values()), -0.2, 1.0)
+            ax.scatter(values, np.full(len(values), i + shift), s=16, color=colour,
+                       alpha=0.4, lw=0)  # fmt: skip
+            label = f"{title}: tables, median" if i == 0 else None
+            middle = found["median cost"][k]
+            ys = [i + shift - 0.13, i + shift + 0.13]
+            ax.plot([middle, middle], ys, color=colour, lw=3, label=label)
+    ax.axvline(0, color=INK, lw=1)
+    ax.axvline(KEEP, color=MUTED, lw=1, ls=(0, (3, 3)))
+    ax.text(
+        KEEP + 0.01,
+        len(order) - 0.45,
+        "keep line: 0.01 on the median",
+        color=MUTED,
+        fontsize=8.5,
+    )
+    ax.set_yticks(range(len(order)), [short[k] for k in order], fontsize=10)
+    ax.invert_yaxis()
+    ax.set_xlabel(
+        "nats per cell lost with the component switched off, per table (clipped at 1)",
+        color=INK,
+    )
+    ax.set_title(
+        "What each part of the kernel head is worth, nothing retrained",
+        loc="left",
+        color=INK,
+        fontsize=12,
+    )
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.tick_params(colors=MUTED)
+    ax.grid(axis="x", color=GRID, lw=0.8)
+    ax.set_axisbelow(True)
+    ax.legend(frameon=False, loc="lower right", fontsize=9)
     fig.tight_layout()
     fig.savefig(HERE / "ablation.png", dpi=200)
 
