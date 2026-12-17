@@ -61,6 +61,19 @@ SPARE = 256  # rows of the table each task's settings are fitted to
 STEPS, RATE = 80, 0.05  # Adam steps and rate for each task's settings
 VARIANTS = ("base", "tuned", "shapes", "levels")
 PICKS = 64  # context rows each leave-one-out step scores
+# Components of the trained head that can be switched off, each replaced by
+# the simplest thing in its place: "" keeps everything.
+KNOCKOUTS = {
+    "": "the trained head",
+    "attention": "neighbourhoods by distance alone, no learned attention",
+    "distance": "neighbourhoods by learned attention alone, no distance",
+    "local": "every kernel shaped like the whole table, no neighbourhood scatter",
+    "pooling": "neighbourhood scatter not shrunk towards the whole table's",
+    "centre": "kernels at their rows, not pulled towards the table's centre",
+    "weights": "every row weighted equally",
+    "spread": "one bandwidth for every row of a table",
+    "rate": "table settings read at 128 rows, not moved with the row count",
+}
 WIDTHS, ROWS, TASKS, HELD = (4, 8), (64, 256), 16, 64
 
 
@@ -149,14 +162,19 @@ class Student(Joint):
 class Knobs(nn.Module):
     """Per-task adjustments to the trained head's settings, zero meaning none.
 
+    ``knockout`` names one of the head's components to switch off (see
+    KNOCKOUTS), for ablation without retraining.
+
     ``table`` shifts the head's six raw table settings and the log variance
     floor; ``column`` is each column's log bandwidth; ``levels`` the logits of
     each discrete column's sharpness s and smoothing e; ``dof`` the log of
     the t kernels' degrees of freedom less two.
     """
 
-    def __init__(self, b: int, c: int, variant: str) -> None:
+    def __init__(self, b: int, c: int, variant: str, knockout: str = "") -> None:
         super().__init__()
+        assert knockout in KNOCKOUTS, knockout
+        self.knockout = knockout
         rank = {"select": 2, "tails": 1, "both": 2}.get(variant) or VARIANTS.index(
             variant
         )
@@ -176,12 +194,14 @@ def neighbours(
     alive: torch.Tensor,
     on: torch.Tensor,
     reach: torch.Tensor,
+    knockout: str = "",
 ) -> torch.Tensor:
     """Each row's soft neighbourhood (b, n, n), as the head reads it."""
     apart = z[:, None] - z[:, :, None]
     gap = (apart**2).sum(-1) / on.sum(1)[:, None, None]
     attend = torch.einsum("bid,bjd->bij", head.query(row), head.key(row))
-    logits = attend / math.sqrt(row.shape[-1]) - gap / (2 * reach[..., None])
+    attend = attend / math.sqrt(row.shape[-1]) * (knockout != "attention")
+    logits = attend - gap / (2 * reach[..., None]) * (knockout != "distance")
     alone = torch.eye(z.shape[1], dtype=torch.bool)
     return torch.softmax(logits.masked_fill(alone | ~alive[:, None], -math.inf), -1)
 
@@ -217,7 +237,8 @@ def pieces(
     rows, held = rows.to(dtype), (observed & columns[:, None]).to(dtype)
     alive = held.any(-1)
     size = torch.log(alive.sum(1, keepdim=True).to(dtype) / 128)
-    raw = head.prior(pooled) + head.rate(pooled) * size
+    slope = 0 if knobs.knockout == "rate" else head.rate(pooled)
+    raw = head.prior(pooled) + slope * size
     floor = torch.full((z.shape[0], 1), math.log(1e-4), dtype=dtype)
     if knobs.table is not None:
         raw = raw + knobs.table[:, :6]
@@ -236,8 +257,20 @@ def pieces(
         0 if knobs.column is None else knobs.column
     )
     weight_logit, spread = head.row(row).unbind(-1)
+    k = knobs.knockout
+    if k == "weights":
+        weight_logit = torch.zeros_like(weight_logit)
+    if k == "spread":  # every row at the table's geometric mean bandwidth
+        mean = (spread * alive).sum(1, keepdim=True) / alive.sum(1, keepdim=True)
+        spread = mean.expand_as(spread)
+    if k == "local":
+        tau = torch.full_like(tau, 1e12)
+    if k == "pooling":
+        tau = torch.zeros_like(tau)
+    if k == "centre":
+        shrink = torch.ones_like(shrink)
     return Pieces(
-        z, alive, on, neighbours(head, row, z, alive, on, reach),
+        z, alive, on, neighbours(head, row, z, alive, on, reach, k),
         z[:, None] - z[:, :, None], extra, overall, tau[..., None, None],
         torch.exp(column / 2) * on + (1 - on),
         (bandwidth * spread.exp())[..., None, None],
