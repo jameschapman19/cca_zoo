@@ -30,6 +30,13 @@ Variants, each adding to the one before:
   Gaussian is, so the joint stays exact, and it tends to the Gaussian as the
   degrees of freedom grow; heavier tails can only help where rows fall far
   from every kernel. Discrete cells keep the Gaussian's interval mass;
+- ``product`` and ``product_tails``: ``shapes`` and ``both`` with every
+  kernel's covariance cut to its diagonal, so each kernel is a product over
+  columns (a mixture of independence models over the context rows). This is
+  the test for a head whose kernels are per-cell histograms from TabPFN's own
+  decoder: all dependence then comes from the mixture, none from within a
+  kernel. ``product_tails`` uses a diagonal multivariate t, the nearest such
+  kernel the t family offers;
 - ``levels`` (discrete benchmark only): discrete columns scored by a
   mixed-data kernel instead of the Gaussian's mass over each level's interval.
   Within row i's kernel, level l of column j has probability
@@ -46,7 +53,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import evaluate_real
@@ -120,45 +127,6 @@ class Levels(Joint):
         return torch.where(counted[:, :, None], mixed, 0.0).sum(-1)
 
 
-@dataclass
-class Student(Joint):
-    """A Joint whose kernels are multivariate t with ``dof`` degrees of freedom.
-
-    The kernels' covariances are the t's scale matrices. Any subset of columns
-    of a t is a t with the same degrees of freedom and the subset's scale.
-    """
-
-    dof: torch.Tensor | None = None  # (b, 1) degrees of freedom, above 2
-
-    def __getitem__(self, index: slice) -> Student:
-        """The joints of the tasks ``index`` picks."""
-        return Student(*vars(super().__getitem__(index)).values(), self.dof[index])
-
-    def double(self) -> Student:
-        """The same joint in float64."""
-        return Student(*vars(super().double()).values(), self.dof.double())
-
-    def _gaussian(self, z: torch.Tensor, shown: torch.Tensor) -> torch.Tensor:
-        """Log t (b, m, K) of each kernel at the ``shown`` cells of scores z."""
-        on = shown[:, :, None].to(z.dtype)
-        loading = self.loading[:, None] * on[..., None]
-        cov = loading @ loading.mT + torch.diag_embed(
-            torch.where(on.bool(), self.noise[:, None], 1.0)
-        )
-        centred = (z[:, :, None] - self.mu[:, None]) * on
-        chol = torch.linalg.cholesky(cov)
-        white = torch.linalg.solve_triangular(chol, centred[..., None], upper=False)
-        white = white[..., 0]
-        logdet = 2 * torch.diagonal(chol, dim1=-2, dim2=-1).log().sum(-1)
-        d = shown.sum(-1, keepdim=True).to(z.dtype)  # (b, ., 1)
-        v = self.dof[:, None]  # (b, 1, 1)
-        return (
-            torch.lgamma((v + d) / 2) - torch.lgamma(v / 2)
-            - d / 2 * torch.log(v * math.pi) - logdet / 2
-            - (v + d) / 2 * torch.log1p((white**2).sum(-1) / v)
-        )  # fmt: skip
-
-
 class Knobs(nn.Module):
     """Per-task adjustments to the trained head's settings, zero meaning none.
 
@@ -175,15 +143,16 @@ class Knobs(nn.Module):
         super().__init__()
         assert knockout in KNOCKOUTS, knockout
         self.knockout = knockout
-        rank = {"select": 2, "tails": 1, "both": 2}.get(variant) or VARIANTS.index(
-            variant
-        )
+        rank = {
+            "select": 2, "tails": 1, "both": 2, "product": 2, "product_tails": 2
+        }.get(variant) or VARIANTS.index(variant)  # fmt: skip
+        self.diagonal = variant.startswith("product")
         table = rank >= 1 and variant != "select"
         self.table = nn.Parameter(torch.zeros(b, 7)) if table else None
         self.column = nn.Parameter(torch.zeros(b, c)) if rank >= 2 else None
         start = torch.stack([torch.full((b, c), 2.0), torch.full((b, c), -3.0)])
         self.levels = nn.Parameter(start) if rank >= 3 else None
-        tails = variant in ("tails", "both")
+        tails = variant in ("tails", "both", "product_tails")
         self.dof = nn.Parameter(torch.full((b, 1), math.log(28.0))) if tails else None
 
 
@@ -324,13 +293,15 @@ def fit(
     scatter = torch.einsum("bij,bijc,bijd->bicd", p.near, p.apart, p.apart)
     extra = (p.near @ p.extra.flatten(2)).view(b, n, c, c)
     cov = covariance(p, scatter + extra, (p.near**2).sum(-1), p.extra, p.scale)
+    if knobs.diagonal:
+        cov = torch.diag_embed(torch.diagonal(cov, dim1=-2, dim2=-1))
     loading = torch.linalg.cholesky(cov) * p.on[:, None, :, None]
     noise = torch.full_like(p.middle, JITTER)
     joint = Joint(marginal, p.logit, p.middle * p.on[:, None], loading, noise)
     if discrete:
         joint = with_lattice(joint, context, everything, marginal.columns)
     if knobs.dof is not None:
-        return Student(*vars(joint).values(), 2 + knobs.dof.exp())
+        return replace(joint, dof=2 + knobs.dof.exp())
     if knobs.levels is None:
         return joint
     sharp, smooth = torch.sigmoid(knobs.levels)
