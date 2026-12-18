@@ -343,7 +343,13 @@ class Bars:
 
 @dataclass
 class Joint:
-    """A batch of joints over rows of c columns, padded columns marked."""
+    """A batch of joints over rows of c columns, padded columns marked.
+
+    Components are Gaussian, or multivariate Student t with ``dof`` degrees of
+    freedom and the same scale matrices when ``dof`` is set. Any subset of a
+    t's columns is a t with the same degrees of freedom, so marginals and
+    conditionals stay exact. Discrete cells keep the Gaussian's interval mass.
+    """
 
     marginal: Spline | Bars  # each column's warp to normal scores
     logit: torch.Tensor  # (b, K) mixture weights
@@ -351,6 +357,7 @@ class Joint:
     loading: torch.Tensor  # (b, K, c, r)
     noise: torch.Tensor  # (b, K, c) diagonal variances
     lattice: Lattice | None = None  # discrete columns, if any
+    dof: torch.Tensor | None = None  # (b, 1) Student t kernels' degrees of freedom
 
     @property
     def columns(self) -> torch.Tensor:
@@ -363,6 +370,7 @@ class Joint:
             self.marginal[index], self.logit[index], self.mu[index],
             self.loading[index], self.noise[index],
             None if self.lattice is None else self.lattice[index],
+            None if self.dof is None else self.dof[index],
         )  # fmt: skip
 
     def double(self) -> Joint:
@@ -371,6 +379,7 @@ class Joint:
             self.marginal.double(), self.logit.double(), self.mu.double(),
             self.loading.double(), self.noise.double(),
             None if self.lattice is None else self.lattice.to(torch.float64),
+            None if self.dof is None else self.dof.double(),
         )  # fmt: skip
 
     def reorder(self, order: torch.Tensor) -> Joint:
@@ -379,6 +388,7 @@ class Joint:
             self.marginal.reorder(order), self.logit, take(self.mu, order, 2),
             take(self.loading, order, 2), take(self.noise, order, 2),
             None if self.lattice is None else self.lattice.reorder(order),
+            self.dof,
         )  # fmt: skip
 
     def reach(self) -> float:
@@ -512,7 +522,20 @@ class Joint:
         noise_draw = torch.randn(
             b * m, 1, c, 1, generator=g, dtype=z.dtype, device=z.device
         )
-        drawn = (filled + (chol @ noise_draw)[..., 0] * unseen).view(b, m, c)
+        step = (chol @ noise_draw)[..., 0]
+        if self.dof is not None:  # a t's conditional: Gaussian over a gamma precision
+            o = seen.reshape(b * m, 1, c).to(z.dtype)
+            known = cov.reshape(b * m, c, c) * (o.mT * o)
+            gap = (z.reshape(b * m, 1, c) - mu.reshape(b * m, 1, c)) * o
+            fixed = torch.linalg.cholesky(known + torch.diag_embed(1 - o[:, 0]))
+            q = (torch.linalg.solve_triangular(fixed, gap.mT, upper=False) ** 2).sum(
+                (1, 2)
+            )
+            d = (shown & exists).reshape(b * m, c).sum(-1).to(z.dtype)
+            v = self.dof[:, None].expand(b, m, 1).reshape(b * m)
+            precision = _gamma((v + d) / 2, g) / ((v + q) / 2)
+            step = step / precision.sqrt()[:, None, None]
+        drawn = (filled + step * unseen).view(b, m, c)
         new = self.invert(drawn)
         if self.lattice is not None:
             new = self.lattice.snap(new)
@@ -548,7 +571,14 @@ class Joint:
             white = white[..., 0]
         logdet = 2 * torch.diagonal(chol, dim1=-2, dim2=-1).log().sum(-1)
         count = shown.sum(-1, keepdim=True).to(z.dtype)  # (b, ., 1)
-        return -0.5 * ((white**2).sum(-1) + logdet + LOG2PI * count)
+        if self.dof is None:
+            return -0.5 * ((white**2).sum(-1) + logdet + LOG2PI * count)
+        v = self.dof[:, None]  # (b, 1, 1)
+        return (
+            torch.lgamma((v + count) / 2) - torch.lgamma(v / 2)
+            - count / 2 * torch.log(v * math.pi) - logdet / 2
+            - (v + count) / 2 * torch.log1p((white**2).sum(-1) / v)
+        )  # fmt: skip
 
     def conditional(self, x: torch.Tensor, hidden: torch.Tensor) -> torch.Tensor:
         """Log p (b, m) of the ``hidden`` cells (b, 1 or m, c) given the rest."""
@@ -912,6 +942,24 @@ def _posterior(
     return count, centre, cov
 
 
+def _gamma(shape: torch.Tensor, g: torch.Generator) -> torch.Tensor:
+    """Gamma(shape, 1) draws for shape >= 1 (Marsaglia and Tsang 2000)."""
+    d = shape - 1 / 3
+    c = 1 / torch.sqrt(9 * d)
+    out = torch.full_like(shape, math.nan)
+    while bool(out.isnan().any()):
+        x = torch.randn(
+            shape.shape, generator=g, dtype=shape.dtype, device=shape.device
+        )
+        u = torch.rand(shape.shape, generator=g, dtype=shape.dtype, device=shape.device)
+        v = (1 + c * x) ** 3
+        keep = (v > 0) & (
+            torch.log(u) < 0.5 * x**2 + d - d * v + d * torch.log(v.clamp_min(1e-30))
+        )
+        out = torch.where(out.isnan() & keep, d * v, out)
+    return out
+
+
 def _condition(
     z: torch.Tensor, seen: torch.Tensor, centre: torch.Tensor, cov: torch.Tensor
 ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -1127,10 +1175,19 @@ class KernelHead(nn.Module):
     and the bandwidth also falls at the kernel estimator's own rate,
     n^(-2/(c+4)) in variance for c columns (Silverman 1986), so a head trained
     on small contexts keeps narrowing its kernels on larger ones.
+
+    ``simple=True`` is the head the ablation leaves (results/ablation): kernels
+    sit at the rows' own scores with no pull to the centre, rows weigh
+    equally, the settings have no slope in n beyond the estimator's own rate,
+    and each kernel is a multivariate t whose degrees of freedom are read from
+    the pooled columns. The t keeps every marginal and conditional exact (its
+    conditional is again a t) and gives near-exact relations the heavy tails
+    the headroom test found they need.
     """
 
-    def __init__(self, d: int, warps: bool = True) -> None:
+    def __init__(self, d: int, warps: bool = True, simple: bool = False) -> None:
         super().__init__()
+        self.simple = simple
         if warps:
             self.column = nn.Sequential(
                 nn.LayerNorm(d),
@@ -1144,6 +1201,8 @@ class KernelHead(nn.Module):
         self.row = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 2))  # weight, bandwidth
         self.shape = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 1))  # per column
         self.select_steps = 0  # fit-time bandwidth selection, off unless set
+        if simple:  # t kernels' degrees of freedom less two, by table: 26 to start
+            self.tails = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 1))
         # Per table: kappa (centre), tau0 (overall covariance) and tau (local
         # covariance) strengths, the centre shrinkage a, the bandwidth and the
         # reach of a neighbourhood in mean squared score per column.
@@ -1157,11 +1216,16 @@ class KernelHead(nn.Module):
             self.rate[-1].bias.zero_()
             self.shape[-1].weight.zero_()  # every column's bandwidth starts at one
             self.shape[-1].bias.zero_()
+            if simple:
+                self.tails[-1].weight.mul_(0.01)
+                self.tails[-1].bias.fill_(math.log(26.0))
             positive = torch.tensor([1.0, 1.0, 4.0]).expm1().log()
             shrink, bandwidth, reach = math.log(0.9 / 0.1), math.log(0.5), math.log(0.1)
             self.prior[-1].bias.copy_(
                 torch.cat([positive, torch.tensor([shrink, bandwidth, reach])])
             )
+        if simple:  # read at the reference size only; kept to load checkpoints
+            self.rate.requires_grad_(False)
 
     def forward(
         self,
@@ -1200,7 +1264,9 @@ class KernelHead(nn.Module):
             held = (observed & columns[:, None]).to(dtype)
             alive = held.any(-1)  # rows with any observed cell get a kernel
             size = torch.log(alive.sum(1, keepdim=True).to(dtype) / RATE_ROWS)
-            raw = self.prior(pooled) + self.rate(pooled) * size
+            raw = self.prior(pooled)
+            if not self.simple:
+                raw = raw + self.rate(pooled) * size
             kappa, tau0, tau = (nn.functional.softplus(raw[:, :3]) + 0.01).split(1, -1)
             shrink = torch.sigmoid(raw[:, 3:4])[..., None]  # (b, 1, 1)
             bandwidth, reach = raw[:, 4:].exp().split(1, -1)
@@ -1229,11 +1295,13 @@ class KernelHead(nn.Module):
             scatter = torch.einsum("bij,bijc,bijd->bicd", near, apart, apart)
             scatter = scatter + (near @ extra.flatten(2)).view(b, n, c, c)
             weight_logit, spread = self.row(row).unbind(-1)
+            if self.simple:
+                weight_logit = torch.zeros_like(weight_logit)
             kernels = _Kernels(
                 on, overall, tau[..., None, None], NOISE * eye,
                 (bandwidth * spread.exp())[..., None, None],
             )  # fmt: skip
-            middle = centre + shrink * (z - centre)
+            middle = z if self.simple else centre + shrink * (z - centre)
             logit = weight_logit.masked_fill(~alive, -math.inf)
             width = self.shape(tokens)[..., 0]
             if self.select_steps:
@@ -1245,7 +1313,8 @@ class KernelHead(nn.Module):
             cov = kernels.covariance(width, scatter, (near**2).sum(-1), extra)
             loading = torch.linalg.cholesky(cov) * on[:, None, :, None]
             noise = torch.full_like(middle, JITTER)
-            return Joint(marginal, logit, middle * on[:, None], loading, noise)
+            dof = 2 + self.tails(pooled).exp() if self.simple else None
+            return Joint(marginal, logit, middle * on[:, None], loading, noise, dof=dof)
 
 
 @dataclass
@@ -1391,6 +1460,7 @@ class JointPFN(nn.Module):
             "columns": lambda: JointHead(d, components, rank),
             "anchored": lambda: AnchoredHead(d, components, steps),
             "kernel": lambda: KernelHead(d),
+            "simple": lambda: KernelHead(d, simple=True),
         }
         self.head = heads[head]()
 

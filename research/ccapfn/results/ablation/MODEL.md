@@ -35,3 +35,13 @@ The network (TabPFN body, adapter) reads the context once and outputs the margin
 ## The rule for the ablation
 
 A knockout that costs less than 0.01 nats per cell on the median table, with nothing retrained, is removed: retraining without it could only recover more. One that costs more is kept for now. Where the cost might come from the rest of the head leaning on it, retraining without it settles the question.
+
+## The frozen head after the ablation (`--head simple`)
+
+  p(z) = (1/n) Σ_i t_ν(z; z_i, s_i · D Σ_i D)
+
+- **Removed:** the learned row weights (all equal), the pull towards the centre (kernels sit at the rows' own scores) and the learned slopes in n (the KDE rate stays).
+- **Kept:** the neighbourhood shape with its shrinkage, attention and distance in the neighbourhoods, and per-row bandwidths s_i.
+- **Changed:** each kernel is a multivariate t with ν degrees of freedom, read per table from the pooled column representations, starting at ν = 28, close to Gaussian. D is a diagonal of per-column widths. The headroom test found the two together closed most of the gap on near-deterministic tables. The t is closed under marginalising and conditioning, so consistency is unchanged.
+
+Whether the network learns ν and D from the context, rather than having them tuned on spare rows, is what `results/tabjoint_simple/DESIGN.md` tests.

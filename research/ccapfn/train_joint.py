@@ -183,7 +183,7 @@ def arguments() -> argparse.ArgumentParser:
     parser.add_argument("--rank", type=int, default=16)
     parser.add_argument(
         "--head",
-        choices=("columns", "anchored", "kernel", "masked"),
+        choices=("columns", "anchored", "kernel", "simple", "masked"),
         default="columns",
         help="column tokens write the mixture, it is anchored to context rows, "
         "every context row is a kernel, or the masked-head baseline",
