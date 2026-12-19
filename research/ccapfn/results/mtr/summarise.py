@@ -75,6 +75,7 @@ def main() -> None:
                     for s in SCORES
                 }
                 for m in METHODS
+                if all(m in r["scores"] for r in rs)
             },
         }
     (HERE / "summary.json").write_text(json.dumps(summary, indent=1))
@@ -87,14 +88,15 @@ def main() -> None:
         "tabjoint": "#3a9a5b",
     }
     tables = list(summary)
-    x = np.array([summary[t]["dependence"] for t in tables])
     for ax, score in zip(axes, ("diff", "sum", "variogram")):
         ax.axhline(0, color="#444", lw=1)
         for k, m in enumerate(METHODS):
-            val = np.array([summary[t]["improvement"][m][score] for t in tables])
+            have = [t for t in tables if m in summary[t]["improvement"]]
+            val = np.array([summary[t]["improvement"][m][score] for t in have])
+            xs = np.array([summary[t]["dependence"] for t in have])
             jitter = (k - 1.5) * 0.004
             ax.errorbar(
-                x + jitter,
+                xs + jitter,
                 100 * val[:, 0],
                 yerr=100 * np.abs(val[:, 1:].T - val[:, 0]),
                 fmt="o",
@@ -123,11 +125,9 @@ def main() -> None:
 
     for t, v in summary.items():
         imp = v["improvement"]
-        diff = {m: 100 * imp[m]["diff"][0] for m in METHODS}
-        var = {m: 100 * imp[m]["variogram"][0] for m in METHODS}
-        cells = "  ".join(
-            f"{m[:4]} {diff[m]:+6.1f} var {var[m]:+6.1f}" for m in METHODS
-        )
+        diff = {m: 100 * imp[m]["diff"][0] for m in imp}
+        var = {m: 100 * imp[m]["variogram"][0] for m in imp}
+        cells = "  ".join(f"{m[:4]} {diff[m]:+6.1f} var {var[m]:+6.1f}" for m in imp)
         head = (
             f"{t:6s} dep {v['dependence']:.2f} spread {v['order_spread']['diff']:.3f}"
         )
