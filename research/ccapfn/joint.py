@@ -15,7 +15,10 @@ neighbourhood: a learned kernel density whose conditionals are attention.
 PopulationHead is the anchored head with any number of atoms: slots drawn
 afresh for each table split the rows, and each atom's covariance is cut to a
 diagonal, or a diagonal plus a few directions, so an atom is (nearly) a
-product over cells: a latent class model, fitted by amortised EM.
+product over cells: a latent class model, fitted by amortised EM. AtomHead
+lets the network write the atoms itself: M learned slots run through the body
+as rows with every cell unknown, like a test row's target in TabPFN, and each
+atom cell's token gives that cell's mean and variance.
 
 The warp works on context-standardised values s = (x - mean) / std. Inside
 [-EDGE, EDGE] it is z = Phi^-1(F(s)) with F piecewise linear over BINS equal
@@ -1275,6 +1278,63 @@ class PopulationHead(nn.Module):
             return Joint(marginal, logit, centre * on[:, None], loading, spread)
 
 
+class AtomHead(nn.Module):
+    """A table's joint as M atoms the network writes, each a product over cells.
+
+    M learned slots enter the body as rows whose cells are all unknown: each
+    cell's token is the body's masked token plus the slot and the column's
+    identity, and through every layer it attends across its own atom's cells
+    and to the context rows of its column, as a held-out row's cells do (see
+    :meth:`JointPFN.forward`). Each final atom-cell token gives a mean and a
+    variance on the column's warped scale, so atoms' cells are independent
+    given the atom; the atom tokens' average gives its weight. Column tokens
+    give the warps, as in the other heads.
+    """
+
+    def __init__(self, d: int, atoms: int = 64) -> None:
+        super().__init__()
+        self.atoms = atoms
+        self.column = nn.Sequential(
+            nn.LayerNorm(d), nn.Linear(d, 2 * d), nn.GELU(), nn.Linear(2 * d, BINS + 4)
+        )
+        _identity_warp(self.column[-1])
+        self.slots = nn.Parameter(torch.randn(atoms, d) * 0.5)
+        self.cell = nn.Sequential(
+            nn.LayerNorm(d), nn.Linear(d, 2 * d), nn.GELU(), nn.Linear(2 * d, 2)
+        )
+        self.share = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 1))
+        with torch.no_grad():  # atoms start as N(0, 1): the warped marginals alone
+            self.cell[-1].weight.mul_(0.1)
+            self.cell[-1].bias.copy_(torch.tensor([0.0, math.log(math.expm1(1.0))]))
+
+    def forward(
+        self,
+        tokens: torch.Tensor,
+        atoms: torch.Tensor,
+        mean: torch.Tensor,
+        std: torch.Tensor,
+        columns: torch.Tensor,
+    ) -> Joint:
+        """A Joint from column tokens (b, c, d) and atom-cell tokens (b, M, c, d)."""
+        with torch.autocast(tokens.device.type, enabled=False):
+            dtype = self.share[-1].weight.dtype
+            tokens, atoms = tokens.to(dtype), atoms.to(dtype)
+            mass, slope = _warp_parameters(self.column(tokens))
+            marginal = Spline(mean.to(dtype), std.to(dtype), columns, mass, slope)
+            out = self.cell(atoms)  # (b, M, c, 2)
+            on = columns[:, None].to(dtype)
+            mu = out[..., 0] * on
+            noise = torch.where(
+                on > 0, nn.functional.softplus(out[..., 1]) + NOISE, 1.0
+            )
+            pooled = (atoms * on[..., None]).sum(2) / on.sum(2, keepdim=True)
+            b, k, c = mu.shape
+            return Joint(
+                marginal, self.share(pooled)[..., 0], mu, mu.new_zeros(b, k, c, 0),
+                noise,
+            )  # fmt: skip
+
+
 class KernelHead(nn.Module):
     """One Gaussian per context row: manifold Parzen windows on normal scores.
 
@@ -1601,6 +1661,7 @@ class JointPFN(nn.Module):
             "simple": lambda: KernelHead(d, simple=True),
             "tails": lambda: KernelHead(d, simple=True, centre=True),
             "population": lambda: PopulationHead(d, components, rank, steps),
+            "atoms": lambda: AtomHead(d, components),
         }
         self.head = heads[head]()
 
@@ -1612,7 +1673,16 @@ class JointPFN(nn.Module):
         views: int,
     ) -> Joint:
         """The joint of each task's rows, from its context alone."""
-        h, mean, std, *_ = self.body.encode(context, observed, columns, views)
+        h, mean, std, ids, rows, keys = self.body.encode(
+            context, observed, columns, views
+        )
+        if isinstance(self.head, AtomHead):
+            slots = self.head.slots[None, :, None] + ids[:, None]  # (b, M, c, d)
+            x = self.body.masked + slots
+            for layer, kv in zip(self.body.layers, keys, strict=True):
+                x = layer.held_out(x, 1, columns, rows, kv)
+            norm = self.body.norm
+            return self.head(norm(h[:, -1]), norm(x), mean, std, columns)
         h = self.body.norm(h)
         return self.head(h[:, -1], h[:, :-1], context, observed, mean, std, columns)
 

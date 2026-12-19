@@ -190,12 +190,14 @@ def arguments() -> argparse.ArgumentParser:
             "simple",
             "tails",
             "population",
+            "atoms",
             "masked",
         ),
         default="columns",
         help="column tokens write the mixture, it is anchored to context rows, "
         "every context row is a kernel, --components atoms of loading rank "
-        "--rank, or the masked-head baseline",
+        "--rank by amortised EM, --components atoms the network writes, or the "
+        "masked-head baseline",
     )
     parser.add_argument(
         "--em-steps", type=int, default=2, help="EM refinements in the anchored head"
