@@ -47,7 +47,8 @@ def load(path: Path | str) -> JointPFN | MaskedPFN | TabJoint | Averaged:
     own orders, CCAPFN-body members draw their own column ids. ``path*Ep``
     also passes every other member's continuous columns through power maps.
     ``path+select`` chooses each column's kernel bandwidth at fit time from the
-    context's leave-one-out likelihood (kernel head only).
+    context's leave-one-out likelihood (kernel head only); ``path+atomsN``
+    draws N atoms (population head only).
     """
     path, _, members = str(path).partition("*")
     path, _, option = path.partition("+")
@@ -58,7 +59,9 @@ def load(path: Path | str) -> JointPFN | MaskedPFN | TabJoint | Averaged:
     missing, unexpected = model.load_state_dict(state["model"], strict=False)
     assert not unexpected, unexpected
     assert all(".shape." in k for k in missing), missing  # added since: neutral
-    if option:
+    if option.startswith("atoms"):
+        model.head.atoms = int(option.removeprefix("atoms"))
+    elif option:
         assert option == "select", option
         model.head.select_steps = SELECT_STEPS
     if not members:

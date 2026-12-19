@@ -12,6 +12,10 @@ splits the context rows softly across the components and takes each component
 as the regularised weighted moments of its rows, refined by exact EM steps.
 KernelHead gives every context row its own component, shaped by its
 neighbourhood: a learned kernel density whose conditionals are attention.
+PopulationHead is the anchored head with any number of atoms: slots drawn
+afresh for each table split the rows, and each atom's covariance is cut to a
+diagonal, or a diagonal plus a few directions, so an atom is (nearly) a
+product over cells: a latent class model, fitted by amortised EM.
 
 The warp works on context-standardised values s = (x - mean) / std. Inside
 [-EDGE, EDGE] it is z = Phi^-1(F(s)) with F piecewise linear over BINS equal
@@ -1142,6 +1146,135 @@ class AnchoredHead(nn.Module):
             return Joint(marginal, logit, centre * on[:, None], loading, noise)
 
 
+def _restrict(
+    cov: torch.Tensor, rank: int, on: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Covariances (b, K, c, c) cut to ``rank`` directions plus a diagonal.
+
+    Returns loadings (b, K, c, rank) and diagonal variances (b, K, c). Rank 0
+    keeps the diagonal alone, so each component's cells are independent. The
+    directions are each covariance's top eigenvectors, taken without gradient;
+    the variance along them and the diagonal left over keep theirs. Padded
+    columns, where ``on`` (b, c) is zero, get no loading and variance 1.
+    """
+    square = on[:, None, :, None] * on[:, None, None, :]
+    real = cov * square
+    b, k, c, _ = cov.shape
+    if rank == 0:
+        loading = real.new_zeros(b, k, c, 0)
+    else:
+        with torch.no_grad():
+            vectors = torch.linalg.eigh(real)[1][..., -rank:]
+        inner = vectors.mT @ real @ vectors
+        eye = torch.eye(rank, dtype=cov.dtype, device=cov.device)
+        loading = vectors @ torch.linalg.cholesky(inner + NOISE * eye)
+    diagonal = torch.diagonal(real, dim1=-2, dim2=-1)
+    noise = (diagonal - (loading**2).sum(-1)).clamp_min(NOISE)
+    noise = torch.where(on[:, None] > 0, noise, 1.0)
+    return loading * on[:, None, :, None], noise
+
+
+class PopulationHead(nn.Module):
+    """A table's joint as M atoms, each (nearly) a product over its cells.
+
+    The anchored head's recipe with any number of atoms. M slots, drawn afresh
+    for each table from a learned Gaussian, become queries that split every
+    context row across the atoms by a softmax over atoms: the E-step of a latent
+    class model. Each atom is the normal-inverse-Wishart posterior mean of its
+    rows' warped values (the M-step), with its covariance cut to a diagonal, or
+    a diagonal plus its top ``rank`` directions (a mixture of factor analysers).
+    ``steps`` exact EM iterations refine the split. Because the slots are
+    random, the number of atoms is free at inference, and redrawing them draws
+    another population.
+    """
+
+    def __init__(self, d: int, atoms: int = 64, rank: int = 0, steps: int = 2) -> None:
+        super().__init__()
+        self.atoms, self.rank, self.steps = atoms, rank, steps
+        self.column = nn.Sequential(
+            nn.LayerNorm(d), nn.Linear(d, 2 * d), nn.GELU(), nn.Linear(2 * d, BINS + 4)
+        )
+        _identity_warp(self.column[-1])
+        self.slot_mean = nn.Parameter(torch.zeros(d))
+        self.slot_scale = nn.Parameter(torch.ones(d))
+        self.query = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d))
+        self.key = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d))
+        self.sharpness = nn.Parameter(torch.tensor(math.log(5.0)))
+        # kappa (centres), tau (atom covariances), tau0 (the overall covariance)
+        # and alpha (weights), starting at 1, 4, 1 and 1 as in the anchored head.
+        self.prior = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 4))
+        with torch.no_grad():
+            self.prior[-1].weight.mul_(0.01)
+            start = torch.tensor([1.0, 4.0, 1.0, 1.0])
+            self.prior[-1].bias.copy_(start.expm1().log())
+
+    def forward(
+        self,
+        tokens: torch.Tensor,
+        rows: torch.Tensor,
+        context: torch.Tensor,
+        observed: torch.Tensor,
+        mean: torch.Tensor,
+        std: torch.Tensor,
+        columns: torch.Tensor,
+    ) -> Joint:
+        """A Joint from the context's column tokens and rows, as AnchoredHead's."""
+        with torch.autocast(tokens.device.type, enabled=False):
+            dtype = self.prior[-1].weight.dtype
+            mass, slope = _warp_parameters(self.column(tokens.to(dtype)))
+            marginal = Spline(mean.to(dtype), std.to(dtype), columns, mass, slope)
+            return self.fit(marginal, tokens, rows, context, observed)
+
+    def fit(
+        self,
+        marginal: Spline | Bars,
+        tokens: torch.Tensor,
+        rows: torch.Tensor,
+        context: torch.Tensor,
+        observed: torch.Tensor,
+    ) -> Joint:
+        """The Joint of the given marginals and M atoms over their scores."""
+        with torch.autocast(tokens.device.type, enabled=False):
+            dtype = self.prior[-1].weight.dtype
+            tokens, rows = tokens.to(dtype), rows.to(dtype)
+            columns = marginal.columns
+            b, _, c = context.shape
+            d = tokens.shape[-1]
+            z = marginal(context)[0].to(dtype)
+            on = columns.to(dtype)
+            pooled = (tokens * on[..., None]).sum(1) / on.sum(1, keepdim=True)
+            kappa, tau, tau0, alpha = (
+                nn.functional.softplus(self.prior(pooled)) + 0.01
+            ).split(1, -1)
+            held = (observed & columns[:, None]).to(dtype)
+            complete = ((observed | ~columns[:, None]).all(-1) & observed.any(-1)).to(
+                dtype
+            )[..., None]
+            row = (rows * held[..., None]).sum(2) / held.sum(2).clamp_min(1)[..., None]
+            noise = torch.randn(b, self.atoms, d, dtype=dtype, device=z.device)
+            slots = self.slot_mean + self.slot_scale * noise
+            queries = self.query(slots + pooled[:, None])  # (b, M, d)
+            logits = torch.einsum("bkd,bnd->bnk", queries, self.key(row))
+            weight = complete * torch.softmax(
+                logits * self.sharpness.exp() / math.sqrt(d), -1
+            )
+            square = on[:, None, :, None] * on[:, None, None, :]
+            outside = torch.diag_embed(1 - on)[:, None]
+            eye = torch.eye(c, dtype=dtype, device=z.device)
+            _, _, overall = _posterior(complete, z, kappa, tau0, eye.expand(b, 1, c, c))
+            overall = overall * square + outside
+            for step in range(self.steps + 1):
+                count, centre, cov = _posterior(weight, z, kappa, tau, overall)
+                loading, spread = _restrict(cov, self.rank, on)
+                logit = (
+                    (count + alpha) / (count.sum(-1, keepdim=True) + self.atoms * alpha)
+                ).log()
+                if step < self.steps:
+                    shaped = loading @ loading.mT + torch.diag_embed(spread)
+                    weight = complete * _responsibility(z, logit, centre, shaped)
+            return Joint(marginal, logit, centre * on[:, None], loading, spread)
+
+
 class KernelHead(nn.Module):
     """One Gaussian per context row: manifold Parzen windows on normal scores.
 
@@ -1467,6 +1600,7 @@ class JointPFN(nn.Module):
             "kernel": lambda: KernelHead(d),
             "simple": lambda: KernelHead(d, simple=True),
             "tails": lambda: KernelHead(d, simple=True, centre=True),
+            "population": lambda: PopulationHead(d, components, rank, steps),
         }
         self.head = heads[head]()
 
