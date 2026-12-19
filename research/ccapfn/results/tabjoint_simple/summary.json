@@ -1,0 +1,199 @@
+{
+ "control": {
+  "real": {
+   "median": 0.068,
+   "mean": 0.1588
+  },
+  "discrete": {
+   "median": 0.16,
+   "mean": 0.2338
+  }
+ },
+ "control synthetic": {
+  "linear": 0.0491,
+  "monotone": 0.0954,
+  "flow": 0.1538,
+  "causal": 1.1473,
+  "grid": 0.3614,
+  "consistency gap": 0.000633923638906353
+ },
+ "seed0": {
+  "real": {
+   "median": 0.0784,
+   "mean": 0.158,
+   "median change": -0.0104,
+   "tables improved": 6,
+   "tables": 23,
+   "change": {
+    "Moneyball": -0.0378,
+    "QSAR_fish_toxicity": -0.0071,
+    "abalone": -0.0088,
+    "california_housing": -0.0116,
+    "cpu_activity": -0.0215,
+    "diamonds": -0.0021,
+    "fifa": -0.0104,
+    "forest_fires": 0.0085,
+    "geographical_origin_of_music": -0.032,
+    "grid_stability": -0.0499,
+    "kin8nm": -0.0448,
+    "kings_county": -0.0159,
+    "miami_housing": 0.083,
+    "naval_propulsion_plant": 0.0371,
+    "physiochemical_protein": -0.0041,
+    "pumadyn32nh": -0.0578,
+    "red_wine": -0.0239,
+    "sarcos": 0.0154,
+    "space_ga": -0.0065,
+    "superconductivity": 0.0557,
+    "video_transcoding": 0.211,
+    "wave_energy": -0.0329,
+    "white_wine": -0.0244
+   }
+  },
+  "discrete": {
+   "median": 0.182,
+   "mean": 0.2179,
+   "median change": -0.022,
+   "tables improved": 13,
+   "tables": 30,
+   "change": {
+    "Moneyball": 0.0456,
+    "QSAR_fish_toxicity": -0.0089,
+    "abalone": 0.0106,
+    "airfoil_self_noise": 0.0533,
+    "auction_verification": -0.0066,
+    "brazilian_houses": -0.011,
+    "california_housing": -0.0175,
+    "concrete_compressive_strength": 0.0124,
+    "cpu_activity": -0.0003,
+    "diamonds": 0.0149,
+    "energy_efficiency": 0.059,
+    "fifa": 0.0063,
+    "forest_fires": -0.0105,
+    "fps_benchmark": 0.1628,
+    "geographical_origin_of_music": -0.031,
+    "grid_stability": -0.0499,
+    "kin8nm": -0.0448,
+    "kings_county": -0.0064,
+    "miami_housing": 0.0504,
+    "naval_propulsion_plant": 0.0951,
+    "physiochemical_protein": -0.0028,
+    "pumadyn32nh": -0.0578,
+    "red_wine": -0.0088,
+    "sarcos": 0.0154,
+    "space_ga": -0.0065,
+    "student_performance_por": -0.0155,
+    "superconductivity": 0.056,
+    "video_transcoding": 0.2129,
+    "wave_energy": -0.0269,
+    "white_wine": -0.013
+   }
+  },
+  "snapshots": {
+   "60min": 0.0855,
+   "180min": 0.0826
+  },
+  "hard tables mean change": 0.1166,
+  "synthetic": {
+   "linear": 0.0968,
+   "monotone": 0.1401,
+   "flow": 0.1916,
+   "causal": 1.1327,
+   "grid": 0.3903,
+   "consistency gap": 0.0018567979138808255
+  }
+ },
+ "seed1": {
+  "real": {
+   "median": 0.0789,
+   "mean": 0.1542,
+   "median change": -0.0109,
+   "tables improved": 7,
+   "tables": 23,
+   "change": {
+    "Moneyball": -0.039,
+    "QSAR_fish_toxicity": -0.0057,
+    "abalone": -0.0092,
+    "california_housing": -0.0125,
+    "cpu_activity": -0.0204,
+    "diamonds": 0.0014,
+    "fifa": -0.0109,
+    "forest_fires": 0.0152,
+    "geographical_origin_of_music": -0.0314,
+    "grid_stability": -0.0503,
+    "kin8nm": -0.0447,
+    "kings_county": -0.0138,
+    "miami_housing": 0.0873,
+    "naval_propulsion_plant": 0.0409,
+    "physiochemical_protein": -0.0046,
+    "pumadyn32nh": -0.0574,
+    "red_wine": -0.0226,
+    "sarcos": 0.0185,
+    "space_ga": -0.0065,
+    "superconductivity": 0.0581,
+    "video_transcoding": 0.2708,
+    "wave_energy": -0.0321,
+    "white_wine": -0.0247
+   }
+  },
+  "discrete": {
+   "median": 0.1854,
+   "mean": 0.2163,
+   "median change": -0.0254,
+   "tables improved": 14,
+   "tables": 30,
+   "change": {
+    "Moneyball": 0.0538,
+    "QSAR_fish_toxicity": -0.0072,
+    "abalone": 0.014,
+    "airfoil_self_noise": 0.0534,
+    "auction_verification": -0.0045,
+    "brazilian_houses": -0.009,
+    "california_housing": -0.0181,
+    "concrete_compressive_strength": 0.0143,
+    "cpu_activity": 0.0033,
+    "diamonds": 0.0113,
+    "energy_efficiency": 0.0523,
+    "fifa": 0.0115,
+    "forest_fires": -0.0088,
+    "fps_benchmark": 0.1506,
+    "geographical_origin_of_music": -0.0308,
+    "grid_stability": -0.0503,
+    "kin8nm": -0.0447,
+    "kings_county": -0.0057,
+    "miami_housing": 0.0544,
+    "naval_propulsion_plant": 0.0953,
+    "physiochemical_protein": -0.003,
+    "pumadyn32nh": -0.0574,
+    "red_wine": -0.0054,
+    "sarcos": 0.0185,
+    "space_ga": -0.0065,
+    "student_performance_por": -0.0156,
+    "superconductivity": 0.0579,
+    "video_transcoding": 0.2374,
+    "wave_energy": -0.0251,
+    "white_wine": -0.0119
+   }
+  },
+  "snapshots": {
+   "60min": 0.0914,
+   "180min": 0.0824
+  },
+  "hard tables mean change": 0.1178,
+  "synthetic": {
+   "linear": 0.0968,
+   "monotone": 0.14,
+   "flow": 0.1915,
+   "causal": 1.1325,
+   "grid": 0.3902,
+   "consistency gap": 0.0023695442786770826
+  }
+ },
+ "verdict": {
+  "median falls by 0.02 on one benchmark": false,
+  "median rises by no more than 0.01 on the other": false,
+  "hard tables improve on average": true,
+  "synthetic grid worse by no more than 0.02": false,
+  "pass": false
+ }
+}
