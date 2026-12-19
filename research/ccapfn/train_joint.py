@@ -191,6 +191,7 @@ def arguments() -> argparse.ArgumentParser:
             "tails",
             "population",
             "atoms",
+            "census",
             "masked",
         ),
         default="columns",

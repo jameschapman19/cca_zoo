@@ -1278,6 +1278,28 @@ class PopulationHead(nn.Module):
             return Joint(marginal, logit, centre * on[:, None], loading, spread)
 
 
+class _AtomMix(nn.Module):
+    """Atom-cell tokens (b, M, c, d) attend to the other atoms' in their column."""
+
+    def __init__(self, d: int, heads: int = 4) -> None:
+        super().__init__()
+        self.norms = nn.ModuleList(nn.LayerNorm(d) for _ in range(2))
+        self.attend = nn.MultiheadAttention(d, heads, batch_first=True)
+        self.mlp = nn.Sequential(nn.Linear(d, 2 * d), nn.GELU(), nn.Linear(2 * d, d))
+        with torch.no_grad():  # each layer starts as the identity
+            self.attend.out_proj.weight.zero_()
+            self.attend.out_proj.bias.zero_()
+            self.mlp[-1].weight.zero_()
+            self.mlp[-1].bias.zero_()
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        b, m, c, d = x.shape
+        h = self.norms[0](x).transpose(1, 2).reshape(b * c, m, d)
+        h = self.attend(h, h, h, need_weights=False)[0]
+        x = x + h.view(b, c, m, d).transpose(1, 2)
+        return x + self.mlp(self.norms[1](x))
+
+
 class AtomHead(nn.Module):
     """A table's joint as M atoms the network writes, each a product over cells.
 
@@ -1289,11 +1311,18 @@ class AtomHead(nn.Module):
     variance on the column's warped scale, so atoms' cells are independent
     given the atom; the atom tokens' average gives its weight. Column tokens
     give the warps, as in the other heads.
+
+    With ``mix`` layers the atoms then attend to one another, column by
+    column, before their cells are read out, so they can divide the context
+    rows between them instead of each being written blind to the rest, as
+    the object queries of a set predictor do (Carion et al. 2020). These
+    layers start as the identity.
     """
 
-    def __init__(self, d: int, atoms: int = 64) -> None:
+    def __init__(self, d: int, atoms: int = 64, mix: int = 0) -> None:
         super().__init__()
         self.atoms = atoms
+        self.mix = nn.ModuleList(_AtomMix(d) for _ in range(mix))
         self.column = nn.Sequential(
             nn.LayerNorm(d), nn.Linear(d, 2 * d), nn.GELU(), nn.Linear(2 * d, BINS + 4)
         )
@@ -1321,6 +1350,8 @@ class AtomHead(nn.Module):
             tokens, atoms = tokens.to(dtype), atoms.to(dtype)
             mass, slope = _warp_parameters(self.column(tokens))
             marginal = Spline(mean.to(dtype), std.to(dtype), columns, mass, slope)
+            for layer in self.mix:
+                atoms = layer(atoms)
             out = self.cell(atoms)  # (b, M, c, 2)
             on = columns[:, None].to(dtype)
             mu = out[..., 0] * on
@@ -1662,6 +1693,7 @@ class JointPFN(nn.Module):
             "tails": lambda: KernelHead(d, simple=True, centre=True),
             "population": lambda: PopulationHead(d, components, rank, steps),
             "atoms": lambda: AtomHead(d, components),
+            "census": lambda: AtomHead(d, components, mix=2),
         }
         self.head = heads[head]()
 
