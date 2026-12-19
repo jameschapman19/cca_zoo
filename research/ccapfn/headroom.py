@@ -37,6 +37,21 @@ Variants, each adding to the one before:
   decoder: all dependence then comes from the mixture, none from within a
   kernel. ``product_tails`` uses a diagonal multivariate t, the nearest such
   kernel the t family offers;
+- ``rank1`` to ``rank8``: ``both`` with every kernel's covariance cut to
+  rank r plus a diagonal, a mixture of factor analysers (Ghahramani and Hinton
+  1996) whose components are the context rows, as manifold Parzen windows were
+  first written (Vincent and Bengio 2003). The r directions are the top
+  eigenvectors of the kernel's covariance and the diagonal keeps each column's
+  variance, so r = 0 would be ``product_tails`` and r = c is ``both``. Exact
+  marginals and conditionals survive, and a head built this way costs c r^2 per
+  kernel instead of c^3, so it is the candidate for wide tables;
+- ``dial``: ``both`` with the centre pull set per column instead of per table,
+  as nearest shrunken centroids shrink each class centre column by column
+  (Tibshirani et al. 2002, ESL 18.2): columns that matter locally keep their
+  kernels on the rows, the rest revert to the table's centre;
+- ``factor``: ``both`` with the table's covariance, which the kernels' shapes
+  are shrunk towards, cut to rank FACTOR plus a diagonal (a factor copula);
+- ``combo``: ``rank4``, ``dial`` and ``factor`` together;
 - ``levels`` (discrete benchmark only): discrete columns scored by a
   mixed-data kernel instead of the Gaussian's mass over each level's interval.
   Within row i's kernel, level l of column j has probability
@@ -45,7 +60,7 @@ Variants, each adding to the one before:
   Ryzin 1981) mixed with the column's marginal mass p_j, both summing to one
   over the lattice, with s and e per column.
 
-Run: python headroom.py CHECKPOINT OUT --tables a,b --discrete
+Run: python headroom.py CHECKPOINT OUT --tables a,b --discrete --widths 4,8
 """
 
 from __future__ import annotations
@@ -82,6 +97,22 @@ KNOCKOUTS = {
     "rate": "table settings read at 128 rows, not moved with the row count",
 }
 WIDTHS, ROWS, TASKS, HELD = (4, 8), (64, 256), 16, 64
+FACTOR = 4  # rank of the table covariance's factor part, in "factor" and "combo"
+EXTENDED = ("rank1", "rank2", "rank4", "rank8", "dial", "factor", "combo")
+
+
+def low_rank(cov: torch.Tensor, r: int) -> torch.Tensor:
+    """The covariance (..., c, c) on its top r eigenvectors, plus the diagonal rest.
+
+    The directions are held fixed under differentiation (eigenvector gradients
+    blow up at repeated eigenvalues); the result is linear in cov given them.
+    """
+    with torch.no_grad():
+        vectors = torch.linalg.eigh(cov)[1][..., -r:]
+    project = vectors @ vectors.transpose(-1, -2)
+    kept = project @ cov @ project
+    rest = torch.diagonal(cov - kept, dim1=-2, dim2=-1).clamp_min(0)
+    return kept + torch.diag_embed(rest)
 
 
 @dataclass
@@ -143,16 +174,24 @@ class Knobs(nn.Module):
         super().__init__()
         assert knockout in KNOCKOUTS, knockout
         self.knockout = knockout
+        extended = variant in EXTENDED
         rank = {
             "select": 2, "tails": 1, "both": 2, "product": 2, "product_tails": 2
-        }.get(variant) or VARIANTS.index(variant)  # fmt: skip
+        }.get("both" if extended else variant) or VARIANTS.index(variant)  # fmt: skip
         self.diagonal = variant.startswith("product")
+        self.rank = (
+            int(variant[4:]) if variant.startswith("rank")
+            else 4 if variant == "combo" else None
+        )  # fmt: skip
+        self.factor = FACTOR if variant in ("factor", "combo") else None
+        dial = variant in ("dial", "combo")
+        self.pull = nn.Parameter(torch.zeros(b, c)) if dial else None
         table = rank >= 1 and variant != "select"
         self.table = nn.Parameter(torch.zeros(b, 7)) if table else None
         self.column = nn.Parameter(torch.zeros(b, c)) if rank >= 2 else None
         start = torch.stack([torch.full((b, c), 2.0), torch.full((b, c), -3.0)])
         self.levels = nn.Parameter(start) if rank >= 3 else None
-        tails = variant in ("tails", "both", "product_tails")
+        tails = extended or variant in ("tails", "both", "product_tails")
         self.dof = nn.Parameter(torch.full((b, 1), math.log(28.0))) if tails else None
 
 
@@ -192,6 +231,7 @@ class Pieces:
     floor: torch.Tensor  # (b, 1, c, c) the variance floor
     middle: torch.Tensor  # (b, n, c) the kernels' centres
     logit: torch.Tensor  # (b, n) the kernels' log weights
+    rank: int | None = None  # the kernels' covariances cut to this rank
 
 
 def pieces(
@@ -213,7 +253,8 @@ def pieces(
         raw = raw + knobs.table[:, :6]
         floor = floor + knobs.table[:, 6:]
     kappa, tau0, tau = (nn.functional.softplus(raw[:, :3]) + 0.01).split(1, -1)
-    shrink = torch.sigmoid(raw[:, 3:4])[..., None]
+    pull = 0 if knobs.pull is None else knobs.pull
+    shrink = torch.sigmoid(raw[:, 3:4] + pull)[:, None]
     bandwidth, reach = raw[:, 4:].exp().split(1, -1)
     bandwidth = bandwidth * torch.exp(-2 * size / (on.sum(1, keepdim=True) + 4))
     row = (rows * held[..., None]).sum(2) / held.sum(2).clamp_min(1)[..., None]
@@ -221,7 +262,10 @@ def pieces(
     outside = torch.diag_embed(1 - on)[:, None]
     seen = observed | ~columns[:, None]
     centre, overall, z, extra = _gaussian_em(z, seen, alive.to(dtype), kappa, tau0)
-    centre, overall = centre[:, None], overall[:, None] * square + outside
+    overall = overall[:, None] * square
+    if knobs.factor is not None:
+        overall = low_rank(overall, knobs.factor)
+    centre, overall = centre[:, None], overall + outside
     column = head.shape(tokens.to(dtype))[..., 0] + (
         0 if knobs.column is None else knobs.column
     )
@@ -245,6 +289,7 @@ def pieces(
         (bandwidth * spread.exp())[..., None, None],
         floor.exp()[..., None, None] * torch.eye(c, dtype=dtype),
         centre + shrink * (z - centre), weight_logit.masked_fill(~alive, -math.inf),
+        knobs.rank,
     )  # fmt: skip
 
 
@@ -265,7 +310,10 @@ def covariance(
     local = local * p.stretch[:, None, :, None] * p.stretch[:, None, None, :]
     square = p.on[:, None, :, None] * p.on[:, None, None, :]
     outside = torch.diag_embed(1 - p.on)[:, None]
-    return scale * local * square + outside + p.floor + extra
+    local = local * square
+    if p.rank is not None:
+        local = low_rank(local, p.rank)
+    return scale * local + outside + p.floor + extra
 
 
 def rows_at(x: torch.Tensor, index: torch.Tensor) -> torch.Tensor:
@@ -428,6 +476,7 @@ def main() -> None:
     parser.add_argument("--discrete", action="store_true")
     parser.add_argument("--variants", help="comma-separated, default every one")
     parser.add_argument("--threads", type=int, default=1)
+    parser.add_argument("--widths", default="4,8", help="columns per view")
     args = parser.parse_args()
     torch.set_num_threads(args.threads)
     model = load(Path(args.checkpoint))
@@ -441,7 +490,7 @@ def main() -> None:
     for name in names:
         path, ignored = found[name]
         data = evaluate_real.continuous(pd.read_parquet(path), ignored, args.discrete)
-        for width in WIDTHS:
+        for width in map(int, args.widths.split(",")):
             if data.shape[1] < 2 * evaluate_real.LOW[width]:
                 continue
             for rows in ROWS:

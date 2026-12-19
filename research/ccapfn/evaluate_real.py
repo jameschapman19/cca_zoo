@@ -47,7 +47,7 @@ from tabjoint import TabJoint
 SUITE = 353  # OpenML-CTR23
 API = "https://www.openml.org/api/v1/json"
 VIEWS, WIDTHS, ROWS, HELD_OUT = 2, (4, 8), (32, 64, 128, 256), 256
-LOW = {4: 2, 8: 5}  # fewest columns per view at each width, as in training
+LOW = {4: 2, 8: 5, 16: 10, 32: 20}  # fewest columns per view at each width
 DUPLICATE = 0.999  # rank correlation above which a column copies an earlier one
 
 
