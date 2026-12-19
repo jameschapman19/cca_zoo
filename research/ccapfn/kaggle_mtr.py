@@ -26,6 +26,7 @@ SHARDS = {
     "rest": "sf1,sf2,andro,scpf,wq",  # small's tables after jura
     "medium": "atp1d,atp7d,osales,rf1",
     "large": "scm20d,scm1d,rf2",
+    "rf2": "rf2",  # scm1d's parquet is truncated at OpenML; large stopped there
 }
 
 pip = [sys.executable, "-m", "pip", "install", "-q"]
