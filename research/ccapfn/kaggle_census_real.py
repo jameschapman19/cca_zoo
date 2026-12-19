@@ -13,6 +13,7 @@ import sys
 import urllib.request
 
 COMMIT = "pinned at push"
+SHARD = "pinned at push"
 BASE = (
     f"https://raw.githubusercontent.com/jameschapman19/cca_zoo/{COMMIT}/research/ccapfn"
 )
@@ -27,6 +28,6 @@ for name in CODE:
 env = {**os.environ, "OMP_NUM_THREADS": "4"}
 subprocess.run(
     [sys.executable, "atoms.py", "real", "--cache", "openml", "--rows", "16000",
-     "--tasks", "2", "--atoms", "1,16,64,256,1024", "--out", "."],
+     "--tasks", "2", "--atoms", "1,16,64,256,1024", "--shard", SHARD, "--out", "."],
     env=env, check=True,
 )  # fmt: skip

@@ -219,7 +219,9 @@ def real(args: argparse.Namespace) -> dict:
     sizes = tuple(map(int, args.atoms.split(",")))
     families = [("diag", m) for m in sizes] + [("full", m) for m in (4, 16)]
     out = {}
-    for name, (path, ignored) in sorted(fetch(Path(args.cache)).items()):
+    index, shards = map(int, args.shard.split("/"))
+    tables = sorted(fetch(Path(args.cache)).items())[index::shards]
+    for name, (path, ignored) in tables:
         data = continuous(pd.read_parquet(path), ignored)
         n, available = data.shape
         if available < 4:
@@ -269,6 +271,9 @@ def main() -> None:
         help="atom counts for the capacity test",
     )
     parser.add_argument("--cache", default="openml", help="real tables' parquet files")
+    parser.add_argument(
+        "--shard", default="0/1", help="i/k: every k-th real table from i"
+    )
     parser.add_argument("--out", default="results/population")
     args = parser.parse_args()
     torch.set_default_dtype(torch.float64)
