@@ -23,6 +23,7 @@ CODE = (
 )  # fmt: skip
 SHARDS = {
     "small": "slump,enb,edm,jura,sf1,sf2,andro,scpf,wq",
+    "rest": "sf1,sf2,andro,scpf,wq",  # small's tables after jura
     "medium": "atp1d,atp7d,osales,rf1",
     "large": "scm20d,scm1d,rf2",
 }

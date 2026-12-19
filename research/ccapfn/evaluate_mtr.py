@@ -72,7 +72,12 @@ def table(name: str, cache: Path) -> tuple[np.ndarray, np.ndarray]:
         )
     frame = pd.read_parquet(path)
     targets = meta["default_target_attribute"].split(",")
-    features = frame.drop(columns=targets).select_dtypes("number")
+    features = frame.drop(columns=targets)
+    named = features.select_dtypes(exclude="number").columns
+    codes = {
+        c: features[c].astype("category").cat.codes.replace(-1, np.nan) for c in named
+    }
+    features = features.assign(**codes).astype(float)  # categories as their codes
     features = features.loc[:, features.isna().mean() <= 0.1]
     features = features.loc[:, features.nunique() > 1]
     both = pd.concat([features, frame[targets].astype(float)], axis=1).dropna()
