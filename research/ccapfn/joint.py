@@ -1182,12 +1182,16 @@ class KernelHead(nn.Module):
     and each kernel is a multivariate t whose degrees of freedom are read from
     the pooled columns. The t keeps every marginal and conditional exact (its
     conditional is again a t) and gives near-exact relations the heavy tails
-    the headroom test found they need.
+    the headroom test found they need. ``centre=True`` puts the pull towards
+    the centre back: without it, kernels can't merge into one Gaussian on a
+    table that is one (results/tabjoint_simple).
     """
 
-    def __init__(self, d: int, warps: bool = True, simple: bool = False) -> None:
+    def __init__(
+        self, d: int, warps: bool = True, simple: bool = False, centre: bool = False
+    ) -> None:
         super().__init__()
-        self.simple = simple
+        self.simple, self.centre = simple, centre
         if warps:
             self.column = nn.Sequential(
                 nn.LayerNorm(d),
@@ -1301,7 +1305,8 @@ class KernelHead(nn.Module):
                 on, overall, tau[..., None, None], NOISE * eye,
                 (bandwidth * spread.exp())[..., None, None],
             )  # fmt: skip
-            middle = z if self.simple else centre + shrink * (z - centre)
+            pulled = not self.simple or self.centre
+            middle = centre + shrink * (z - centre) if pulled else z
             logit = weight_logit.masked_fill(~alive, -math.inf)
             width = self.shape(tokens)[..., 0]
             if self.select_steps:
@@ -1461,6 +1466,7 @@ class JointPFN(nn.Module):
             "anchored": lambda: AnchoredHead(d, components, steps),
             "kernel": lambda: KernelHead(d),
             "simple": lambda: KernelHead(d, simple=True),
+            "tails": lambda: KernelHead(d, simple=True, centre=True),
         }
         self.head = heads[head]()
 

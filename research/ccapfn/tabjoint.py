@@ -216,6 +216,7 @@ class TabJoint(nn.Module):
             "anchored": lambda: AnchoredHead(d, components, steps, warps=False),
             "kernel": lambda: KernelHead(d, warps=False),
             "simple": lambda: KernelHead(d, warps=False, simple=True),
+            "tails": lambda: KernelHead(d, warps=False, simple=True, centre=True),
         }
         self.head = heads_[head]()
 
