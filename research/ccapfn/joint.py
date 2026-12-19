@@ -979,13 +979,100 @@ def _condition(
     known = cov[:, None] * (o[..., :, None] * o[..., None, :])
     chol = torch.linalg.cholesky(known + torch.diag_embed(1 - o))
     gap = ((z - centre[:, None]) * o)[..., None]
-    solved = torch.cholesky_solve(gap, chol)[..., 0]  # Sigma_OO^-1 (z_O - mu_O)
+    white = torch.linalg.solve_triangular(chol, gap, upper=False)
+    # Sigma_OO^-1 (z_O - mu_O); two triangular solves, as Kaggle's T4 build has
+    # no cholesky_solve kernel
+    solved = torch.linalg.solve_triangular(chol.mT, white, upper=True)[..., 0]
     filled = centre[:, None] + (cov[:, None] @ solved[..., None])[..., 0]
     across = cov[:, None] * o[..., None, :]  # Sigma_{., O}
     white = torch.linalg.solve_triangular(chol, across.mT, upper=False)
     rest = cov[:, None] - white.mT @ white
     unseen = 1 - o
     return filled, rest * (unseen[..., :, None] * unseen[..., None, :])
+
+
+def _masked_gaussian(
+    z: torch.Tensor, seen: torch.Tensor, centre: torch.Tensor, cov: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Each row's log density under each of K Gaussians, over its seen cells.
+
+    Rows z (b, n, c) with ``seen`` (b, n, c) against components N(centre (b, K,
+    c), cov (b, K, c, c)). Returns the log densities (b, n, K), the rows with
+    unseen cells at their conditional means under each component (b, n, K, c),
+    and those fills' conditional covariances (b, n, K, c, c), zero on seen
+    cells: the E-step of EM with missing data (ESL 8.5, 9.6).
+    """
+    o = seen.to(z.dtype)[:, :, None]  # (b, n, 1, c)
+    known = cov[:, None] * (o[..., :, None] * o[..., None, :])
+    chol = torch.linalg.cholesky(known + torch.diag_embed(1 - o))
+    gap = (z[:, :, None] - centre[:, None]) * o  # (b, n, K, c)
+    white = torch.linalg.solve_triangular(chol, gap[..., None], upper=False)
+    logdet = 2 * torch.diagonal(chol, dim1=-2, dim2=-1).log().sum(-1)
+    log = -0.5 * (o.sum(-1) * LOG2PI + logdet + (white[..., 0] ** 2).sum(-1))
+    solved = torch.linalg.solve_triangular(chol.mT, white, upper=True)
+    filled = centre[:, None] + (cov[:, None] @ solved)[..., 0]
+    filled = torch.where(o > 0, z[:, :, None], filled)
+    across = torch.linalg.solve_triangular(
+        chol, (cov[:, None] * o[..., None, :]).mT, upper=False
+    )  # L^-1 Sigma_{O, .}
+    unseen = 1 - o
+    spread = (cov[:, None] - across.mT @ across) * (
+        unseen[..., :, None] * unseen[..., None, :]
+    )
+    return log, filled, spread
+
+
+def _diagonal_log(
+    z: torch.Tensor, seen: torch.Tensor, centre: torch.Tensor, logvar: torch.Tensor
+) -> torch.Tensor:
+    """Each row's log density (b, n, K) under K diagonal Gaussians, seen cells only."""
+    gap = z[:, :, None] - centre[:, None]  # (b, n, K, c)
+    cell = -0.5 * (LOG2PI + logvar[:, None] + gap**2 / logvar.exp()[:, None])
+    return (cell * seen[:, :, None]).sum(-1)
+
+
+def _rescaled(
+    cov: torch.Tensor, stretch: torch.Tensor, on: torch.Tensor
+) -> torch.Tensor:
+    """Covariances (b, K, c, c) with column j's variance times exp(stretch_j).
+
+    Correlations are kept; padded columns (``on`` (b, c) zero) become unit and
+    independent, and every diagonal gets NOISE.
+    """
+    scale = (stretch / 2).exp() * on[:, None] + (1 - on[:, None])
+    square = on[:, None, :, None] * on[:, None, None, :]
+    eye = torch.eye(cov.shape[-1], dtype=cov.dtype, device=cov.device)
+    outside = torch.diag_embed(1 - on)[:, None]
+    return (
+        cov * scale[..., :, None] * scale[..., None, :] * square + outside + NOISE * eye
+    )
+
+
+def _tilted_moments(
+    share: torch.Tensor,
+    filled: torch.Tensor,
+    spread: torch.Tensor,
+    kappa: torch.Tensor,
+    tau: torch.Tensor,
+    width: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Centres (b, K, c) and covariances (b, K, c, c) from completed rows.
+
+    The M-step of EM with missing data: rows filled under each component, with
+    their fills' covariances ``spread``, weighted by ``share`` (b, n, K); centres
+    shrunk towards zero with strength ``kappa`` and covariances towards
+    ``width`` times the identity with strength ``tau``, as a normal-inverse-
+    Wishart prior would (each (b, 1, 1)).
+    """
+    count = share.sum(1)[..., None]  # (b, K, 1)
+    centre = torch.einsum("bnk,bnkc->bkc", share, filled) / (count + kappa)
+    gap = filled - centre[:, None]
+    scatter = torch.einsum("bnk,bnkc,bnkd->bkcd", share, gap, gap)
+    scatter = scatter + torch.einsum("bnk,bnkcd->bkcd", share, spread)
+    eye = torch.eye(filled.shape[-1], dtype=filled.dtype, device=filled.device)
+    prior = kappa[..., None] * centre[..., :, None] * centre[..., None, :]
+    cov = (scatter + prior + (tau * width)[..., None] * eye) / (count + tau)[..., None]
+    return centre, cov
 
 
 def _gaussian_em(
@@ -1375,11 +1462,22 @@ class CensusHead(nn.Module):
     after every step the atoms attend to one another within each column. The
     corrections start at zero, so the untrained head is plain EM from a
     random start. Column tokens give the warps, as in the other heads.
+
+    With ``tilt`` each atom is a full-covariance Gaussian, a tilted cluster:
+    the E-step scores each row's seen cells under the atom's marginal on
+    them, and the M-step completes each row's unseen cells by their
+    conditional means and covariances under the atom, as EM with missing data
+    does, so the weighted scatter stays positive definite. Its shrinkage is
+    the normal-inverse-Wishart one towards the bandwidth times the identity,
+    and the network's stretch rescales each column of an atom while keeping
+    its correlations.
     """
 
-    def __init__(self, d: int, atoms: int = 64, steps: int = 2) -> None:
+    def __init__(
+        self, d: int, atoms: int = 64, steps: int = 2, tilt: bool = False
+    ) -> None:
         super().__init__()
-        self.atoms, self.steps = atoms, steps
+        self.atoms, self.steps, self.tilt = atoms, steps, tilt
         self.column = nn.Sequential(
             nn.LayerNorm(d), nn.Linear(d, 2 * d), nn.GELU(), nn.Linear(2 * d, BINS + 4)
         )
@@ -1430,34 +1528,29 @@ class CensusHead(nn.Module):
             kappa, tau, width, alpha = (
                 nn.functional.softplus(self.prior(pooled)) + 0.01
             )[:, None].split(1, -1)  # each (b, 1, 1)
-            b, n, c = z.shape
-            # M starting rows per table, without repeats while there are enough
-            keys = torch.rand(b, n, dtype=dtype, device=z.device) + 2 * (1 - valid)
-            order = keys.argsort(1)
-            count = valid.sum(1, keepdim=True).long()
-            index = order.gather(1, torch.arange(self.atoms, device=z.device) % count)
-            atoms = rows.gather(
-                1, index[..., None, None].expand(-1, -1, c, rows.shape[-1])
-            )
-            atoms = atoms + self.seed[None, :, None]  # (b, M, c, d)
-            mu = z.gather(1, index[..., None].expand(-1, -1, c))
+            b, _, c = z.shape
+            atoms, mu = self._start(z, rows, valid)
             logvar = width.log().expand(b, self.atoms, c)
+            cov = torch.diag_embed(width.expand(b, self.atoms, c))
             logit = torch.zeros(b, self.atoms, dtype=dtype, device=z.device)
             values = self.value(rows)  # (b, n, c, d)
             for meet in self.meet:
-                gap = z[:, :, None] - mu[:, None]  # (b, n, M, c)
-                cell = -0.5 * (
-                    LOG2PI + logvar[:, None] + gap**2 / logvar.exp()[:, None]
-                )
-                split = torch.softmax(
-                    logit[:, None] + (cell * held[:, :, None]).sum(-1), -1
-                )
-                share = split * valid[..., None]  # (b, n, M)
+                if self.tilt:
+                    log, filled, spread = _masked_gaussian(z, held, mu, cov)
+                else:
+                    log = _diagonal_log(z, held, mu, logvar)
+                share = torch.softmax(logit[:, None] + log, -1) * valid[..., None]
                 owned = share[..., None] * held[:, :, None]  # (b, n, M, c)
                 weight = owned.sum(1)  # (b, M, c)
-                centre = (owned * z[:, :, None]).sum(1) / (weight + kappa)
-                scatter = (owned * (z[:, :, None] - centre[:, None]) ** 2).sum(1)
-                var = (scatter + kappa * centre**2 + tau * width) / (weight + tau)
+                if self.tilt:
+                    centre, cov = _tilted_moments(
+                        share, filled, spread, kappa, tau, width
+                    )
+                    var = torch.diagonal(cov, dim1=-2, dim2=-1)
+                else:
+                    centre = (owned * z[:, :, None]).sum(1) / (weight + kappa)
+                    scatter = (owned * (z[:, :, None] - centre[:, None]) ** 2).sum(1)
+                    var = (scatter + kappa * centre**2 + tau * width) / (weight + tau)
                 gathered = torch.einsum("bnmc,bncd->bmcd", owned, values)
                 gathered = gathered / weight.clamp_min(1e-6)[..., None]
                 stats = torch.stack([centre, var.log(), weight.log1p()], -1)
@@ -1470,16 +1563,42 @@ class CensusHead(nn.Module):
                 logvar = torch.where(
                     on[:, None] > 0, (var + NOISE).log() + stretch, 0.0
                 )
-                mass = share.sum(1)  # (b, M)
-                pooled_atoms = (atoms * on[:, None, :, None]).sum(2) / on.sum(1)[
-                    :, None, None
-                ]
-                logit = (mass + alpha[..., 0]).log() + self.share(pooled_atoms)[..., 0]
-                logit = logit - logit.logsumexp(-1, keepdim=True)
-            return Joint(
-                marginal, logit, mu, mu.new_zeros(b, self.atoms, c, 0),
-                logvar.exp() + NOISE,
-            )  # fmt: skip
+                if self.tilt:
+                    cov = _rescaled(cov, stretch, on)
+                logit = self._weights(atoms, on, share.sum(1), alpha)
+            if self.tilt:
+                loading = torch.linalg.cholesky(cov) * on[:, None, :, None]
+                return Joint(marginal, logit, mu, loading, torch.full_like(mu, JITTER))
+            empty = mu.new_zeros(b, self.atoms, c, 0)
+            return Joint(marginal, logit, mu, empty, logvar.exp() + NOISE)
+
+    def _weights(
+        self,
+        atoms: torch.Tensor,
+        on: torch.Tensor,
+        mass: torch.Tensor,
+        alpha: torch.Tensor,
+    ) -> torch.Tensor:
+        """Atom log weights (b, M): each atom's rows plus alpha, corrected."""
+        pooled = (atoms * on[:, None, :, None]).sum(2) / on.sum(1)[:, None, None]
+        logit = (mass + alpha[..., 0]).log() + self.share(pooled)[..., 0]
+        return logit - logit.logsumexp(-1, keepdim=True)
+
+    def _start(
+        self, z: torch.Tensor, rows: torch.Tensor, valid: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Atom tokens (b, M, c, d) and centres (b, M, c) at M random context rows.
+
+        Drawn without repeats while the table has enough rows, cycling after.
+        """
+        b, n, c = z.shape
+        keys = torch.rand(b, n, dtype=z.dtype, device=z.device) + 2 * (1 - valid)
+        order = keys.argsort(1)
+        count = valid.sum(1, keepdim=True).long()
+        index = order.gather(1, torch.arange(self.atoms, device=z.device) % count)
+        atoms = rows.gather(1, index[..., None, None].expand(-1, -1, c, rows.shape[-1]))
+        mu = z.gather(1, index[..., None].expand(-1, -1, c))
+        return atoms + self.seed[None, :, None], mu
 
 
 class KernelHead(nn.Module):
@@ -1810,6 +1929,7 @@ class JointPFN(nn.Module):
             "population": lambda: PopulationHead(d, components, rank, steps),
             "atoms": lambda: AtomHead(d, components),
             "census": lambda: CensusHead(d, components, steps),
+            "tilted": lambda: CensusHead(d, components, steps, tilt=True),
         }
         self.head = heads[head]()
 

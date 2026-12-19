@@ -192,6 +192,7 @@ def arguments() -> argparse.ArgumentParser:
             "population",
             "atoms",
             "census",
+            "tilted",
             "masked",
         ),
         default="columns",

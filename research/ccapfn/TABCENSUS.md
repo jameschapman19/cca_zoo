@@ -216,3 +216,52 @@ densities, scored against the truth.
   factor directions per atom, before anything else.
 - If test 2 passes but criterion 1 fails, the family is fine and the network
   places atoms badly: try more EM steps or longer training.
+
+## Results of tests 1–3, and test 5: tilted clusters
+
+Tests 1–3 are in `results/census/README.md`. In short, census64 scored 0.133
+against the anchored head's 0.104 (criterion 1 failed); it beat plain EM by
+0.029 and 256 atoms beat 64 by 0.005; its drift was 0.0041 against anchored's
+0.0036 (criterion 4 failed narrowly, census256's was 0.0009); no collapse.
+Test 2 passed: diagonal atoms beat the copula on the median real table. But
+4–16 full-covariance atoms beat the best diagonal fit on 15 of 23 real tables,
+and on synthetic tables they reach half the gap to the truth with a tenth as
+many atoms. The gap to anchored is largest on linear tables, where tilt
+matters most, and training had nearly plateaued. So the rule's prescription
+(more EM rounds or longer training) is tested alongside the change the
+capacity results point to: tilted atoms.
+
+**Tilted atoms.** `CensusHead(tilt=True)`, head `tilted`: each atom is a
+full-covariance Gaussian on normal scores. The E-step scores each row's
+observed cells under the atom's marginal on them; the M-step completes each
+row's missing cells by their conditional means and covariances under the
+atom, as EM with missing data does (ESL 8.5, 9.6), so the weighted scatter
+stays positive definite, shrunk towards the bandwidth times the identity as a
+normal-inverse-Wishart prior would. The network corrects centres, rescales
+each column's spread keeping the atom's correlations, and corrects weights,
+as before. Exactness checks: the chain rule holds, marginals integrate to
+one, the masked E-step matches direct densities with missing cells, samples
+and gradients are finite.
+
+**Test 5 (GPU, `kaggle_tilted_gpu.py`).** Three arms on the same recipe and
+task stream as test 1: `rounds5` (64 diagonal atoms, five EM rounds),
+`tilted16` and `tilted64`. Scored with census64 and the anchored head on 64
+fresh synthetic tasks per setting, by drift, and on the real OpenML-CTR23
+tables. The pre-registered criteria, on all-kinds joint excess:
+
+A. **Tilt closes the gap:** the better tilted arm is within 0.01 of the
+   anchored head.
+B. **Tilt earns its place:** the better tilted arm beats census64 by at
+   least 0.01.
+C. **More rounds help:** rounds5 beats census64 by at least 0.005.
+D. **Coherent:** the better tilted arm's drift is no larger than the
+   anchored head's.
+E. **Few tilted atoms suffice:** tilted16 is within 0.005 of tilted64.
+
+**Decisions.**
+- A passes: tilted atoms become the head, and the next step is the full
+  version on TabPFN's body.
+- B passes, A fails: tilt is the right direction; train longer, with rounds5's
+  setting if C passes.
+- B fails: the atom route trails the row-anchored head on accuracy, and its
+  case rests on coherence and cost alone.
