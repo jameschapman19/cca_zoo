@@ -1,0 +1,17 @@
+{
+ "census64": {
+  "effective_median": 62.41319465637207,
+  "effective_min": 57.141944885253906,
+  "spread_median": 0.3957505375146866
+ },
+ "census256": {
+  "effective_median": 250.55950164794922,
+  "effective_min": 246.75787353515625,
+  "spread_median": 0.45210646092891693
+ },
+ "em64": {
+  "effective_median": 62.374189376831055,
+  "effective_min": 56.9776611328125,
+  "spread_median": 0.3573160022497177
+ }
+}
