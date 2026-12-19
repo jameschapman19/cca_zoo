@@ -18,11 +18,13 @@ import numpy as np
 HERE = Path(__file__).parent
 RESULTS = HERE.parent
 QUERIES = ("joint", "given", "single")
+PLOTTED = ("base", "shapes", "both", "product", "product_tails")  # the figure's
 FEWEST = 64  # spare rows below which a setting's tuning is not trusted
 INK, MUTED, GRID = "#1F2328", "#6E7781", "#EAEEF2"
 COLOURS = {"base": "#8C959F", "tuned": "#C4661F", "shapes": "#2F6DB5",
            "levels": "#1F7A4D", "select": "#8250DF", "tails": "#B35900",
-           "both": "#0B3D91"}  # fmt: skip
+           "both": "#0B3D91", "product": "#C4661F",
+           "product_tails": "#E8A86E"}  # fmt: skip
 NAMES = {
     "base": "trained head",
     "tuned": "+ best table settings",
@@ -31,6 +33,8 @@ NAMES = {
     "select": "bandwidth per column chosen from the context",
     "tails": "+ best table settings, Student t kernels",
     "both": "+ a bandwidth per column, Student t kernels",
+    "product": "product kernels, a bandwidth per column",
+    "product_tails": "product kernels, a bandwidth per column, t tails",
 }
 
 
@@ -109,7 +113,7 @@ def plot(result: dict) -> None:
     for ax, (bench, found) in zip(axes, result.items(), strict=True):
         tables = found["tables"]
         order = sorted(tables, key=lambda t: tables[t]["base"]["joint"])
-        variants = list(next(iter(tables.values())))
+        variants = [v for v in PLOTTED if v in next(iter(tables.values()))]
         for i, t in enumerate(order):
             values = [tables[t][v]["joint"] for v in variants]
             ax.plot([min(values), max(values)], [i, i], color=GRID, lw=3, zorder=1)
@@ -127,8 +131,9 @@ def plot(result: dict) -> None:
         ax.grid(axis="x", color=GRID, lw=0.8)
         ax.set_axisbelow(True)
     handles, labels = axes[1].get_legend_handles_labels()
-    axes[0].legend(handles, labels, frameon=False, loc="lower right", fontsize=9)
-    fig.tight_layout()
+    fig.legend(handles, labels, frameon=False, loc="lower center", ncol=len(PLOTTED),
+               fontsize=9)  # fmt: skip
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
     fig.savefig(HERE / "headroom.png", dpi=200)
 
 

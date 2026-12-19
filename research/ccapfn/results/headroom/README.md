@@ -73,3 +73,16 @@ Share of the upper bound's per-column gain the selector recovers, on tables wher
 - **One unstable setting:** forest fires at 256 rows, where spare-row tuning of per-column widths overfits (one task scores −630); the summary drops settings with fewer than 64 spare rows, which covers it.
 
 With discrete columns kept, the upper bound puts the median table ahead of chained TabPFN. That is an upper bound, tuned on 256 spare rows of each table. The realisable version extends the selector to choose the degrees of freedom from the context too, by the same leave-one-out likelihood, and is the next CPU test.
+
+## Product kernels: can the dependence live in the mixture alone?
+
+The histogram-mixture proposal makes each context row's kernel a product over columns, so all dependence between columns has to come from mixing the rows. `product` and `product_tails` are `shapes` and `both` with every kernel's covariance cut to its diagonal, widths (and tails) tuned on the same spare rows (commit 4f719f2; the trained head reproduces to within 4e-5). The rule set beforehand: products within about 0.02 of the full-covariance kernels on the median table make the histogram-mixture head the design.
+
+| Chained TabPFN's lead (nats per cell) | full covariance, widths | + t tails | product, widths | + t tails |
+|---|---|---|---|---|
+| Continuous, median | 0.134 | 0.086 | 0.295 | 0.228 |
+| Continuous, mean | 0.159 | 0.048 | 0.342 | 0.185 |
+| Discrete kept, median | 0.159 | −0.072 | 0.210 | 0.127 |
+| Discrete kept, mean | 0.140 | 0.002 | 0.193 | 0.043 |
+
+**Verdict: product kernels fail.** On continuous tables they lose 0.14 nats per cell in both median and mean to the tilted kernels, and the loss sits where dependence is smooth and strong: miami housing 0.40, naval propulsion 0.34, diamonds 0.31, california housing 0.21. With 64–256 rows, axis-aligned boxes are too coarse to trace a tilted relation. On discrete-heavy tables they nearly tie (Moneyball, fifa, student performance, fps benchmark within 0.01), which is where a histogram head would be natural, but the discrete median is misleading: it crosses zero on naval propulsion, and the mean gap is 0.04. Tilted kernels earn their complexity; the histogram-mixture head as pure products is out.

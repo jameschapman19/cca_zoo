@@ -31,6 +31,16 @@
      "joint": 0.1154,
      "given": 0.1891,
      "single": 0.305
+    },
+    "product": {
+     "joint": 0.3309,
+     "given": 0.5286,
+     "single": 0.7253
+    },
+    "product_tails": {
+     "joint": 0.3211,
+     "given": 0.5121,
+     "single": 0.698
     }
    },
    "diamonds": {
@@ -63,6 +73,16 @@
      "joint": 0.3127,
      "given": 0.5273,
      "single": 0.7045
+    },
+    "product": {
+     "joint": 0.6498,
+     "given": 1.0596,
+     "single": 1.3882
+    },
+    "product_tails": {
+     "joint": 0.6268,
+     "given": 1.0329,
+     "single": 1.3558
     }
    },
    "forest_fires": {
@@ -95,6 +115,16 @@
      "joint": 0.0566,
      "given": 0.0803,
      "single": 0.0462
+    },
+    "product": {
+     "joint": 0.119,
+     "given": 0.1686,
+     "single": 0.1668
+    },
+    "product_tails": {
+     "joint": 0.0738,
+     "given": 0.0951,
+     "single": 0.0677
     }
    },
    "grid_stability": {
@@ -127,6 +157,16 @@
      "joint": 0.1339,
      "given": 0.2776,
      "single": 0.7544
+    },
+    "product": {
+     "joint": 0.2037,
+     "given": 0.4149,
+     "single": 1.0792
+    },
+    "product_tails": {
+     "joint": 0.2039,
+     "given": 0.4151,
+     "single": 1.0791
     }
    },
    "kin8nm": {
@@ -159,6 +199,16 @@
      "joint": 0.0062,
      "given": 0.008,
      "single": 0.0093
+    },
+    "product": {
+     "joint": 0.0083,
+     "given": 0.012,
+     "single": 0.0233
+    },
+    "product_tails": {
+     "joint": 0.0085,
+     "given": 0.012,
+     "single": 0.0228
     }
    },
    "kings_county": {
@@ -191,6 +241,16 @@
      "joint": 0.1743,
      "given": 0.2948,
      "single": 0.5069
+    },
+    "product": {
+     "joint": 0.2587,
+     "given": 0.4292,
+     "single": 0.6565
+    },
+    "product_tails": {
+     "joint": 0.253,
+     "given": 0.4198,
+     "single": 0.6523
     }
    },
    "miami_housing": {
@@ -223,6 +283,16 @@
      "joint": 0.3339,
      "given": 0.5535,
      "single": 0.6825
+    },
+    "product": {
+     "joint": 0.8044,
+     "given": 1.3182,
+     "single": 1.4362
+    },
+    "product_tails": {
+     "joint": 0.7288,
+     "given": 1.1895,
+     "single": 1.2776
     }
    },
    "naval_propulsion_plant": {
@@ -255,6 +325,16 @@
      "joint": -0.0089,
      "given": 0.1921,
      "single": 0.2051
+    },
+    "product": {
+     "joint": 0.4968,
+     "given": 1.0755,
+     "single": 1.1191
+    },
+    "product_tails": {
+     "joint": 0.3305,
+     "given": 0.8486,
+     "single": 0.8799
     }
    },
    "pumadyn32nh": {
@@ -287,6 +367,16 @@
      "joint": 0.0076,
      "given": 0.0132,
      "single": 0.0117
+    },
+    "product": {
+     "joint": -0.0026,
+     "given": -0.0025,
+     "single": -0.0069
+    },
+    "product_tails": {
+     "joint": -0.0023,
+     "given": -0.002,
+     "single": -0.0064
     }
    },
    "superconductivity": {
@@ -319,6 +409,16 @@
      "joint": 0.2238,
      "given": 0.3423,
      "single": 0.397
+    },
+    "product": {
+     "joint": 0.4299,
+     "given": 0.6528,
+     "single": 0.8108
+    },
+    "product_tails": {
+     "joint": 0.2872,
+     "given": 0.4521,
+     "single": 0.5863
     }
    },
    "video_transcoding": {
@@ -351,6 +451,16 @@
      "joint": -0.7961,
      "given": -0.8493,
      "single": -1.0096
+    },
+    "product": {
+     "joint": 0.7316,
+     "given": 1.1076,
+     "single": 1.1109
+    },
+    "product_tails": {
+     "joint": -0.6791,
+     "given": -0.5947,
+     "single": -0.6379
     }
    },
    "white_wine": {
@@ -383,6 +493,16 @@
      "joint": 0.0143,
      "given": 0.0325,
      "single": 0.0478
+    },
+    "product": {
+     "joint": 0.07,
+     "given": 0.1352,
+     "single": 0.1926
+    },
+    "product_tails": {
+     "joint": 0.0671,
+     "given": 0.1286,
+     "single": 0.1832
     }
    }
   },
@@ -416,6 +536,16 @@
     "joint": 0.086,
     "given": 0.1906,
     "single": 0.255
+   },
+   "product": {
+    "joint": 0.2948,
+    "given": 0.4789,
+    "single": 0.768
+   },
+   "product_tails": {
+    "joint": 0.2284,
+    "given": 0.4174,
+    "single": 0.6193
    }
   },
   "share of the gap closed": {
@@ -424,7 +554,9 @@
    "shapes": 0.141,
    "select": -0.003,
    "tails": 0.188,
-   "both": 0.332
+   "both": 0.332,
+   "product": -0.293,
+   "product_tails": -0.265
   },
   "share of the per-column gain the selector recovers": {
    "california_housing": -0.04,
@@ -472,6 +604,16 @@
      "joint": 0.1247,
      "given": 0.2526,
      "single": 0.3046
+    },
+    "product": {
+     "joint": 0.1269,
+     "given": 0.2578,
+     "single": 0.3097
+    },
+    "product_tails": {
+     "joint": 0.127,
+     "given": 0.2579,
+     "single": 0.3099
     }
    },
    "abalone": {
@@ -509,6 +651,16 @@
      "joint": 0.1529,
      "given": 0.1417,
      "single": 0.1964
+    },
+    "product": {
+     "joint": 0.2366,
+     "given": 0.2959,
+     "single": 0.4688
+    },
+    "product_tails": {
+     "joint": 0.2312,
+     "given": 0.287,
+     "single": 0.459
     }
    },
    "airfoil_self_noise": {
@@ -546,6 +698,16 @@
      "joint": -0.1325,
      "given": 0.1713,
      "single": 0.3411
+    },
+    "product": {
+     "joint": 0.2099,
+     "given": 0.5797,
+     "single": 0.817
+    },
+    "product_tails": {
+     "joint": -0.1208,
+     "given": 0.2273,
+     "single": 0.402
     }
    },
    "cpu_activity": {
@@ -583,6 +745,16 @@
      "joint": 0.2253,
      "given": 0.3096,
      "single": 0.3547
+    },
+    "product": {
+     "joint": 0.2755,
+     "given": 0.3937,
+     "single": 0.4218
+    },
+    "product_tails": {
+     "joint": 0.2701,
+     "given": 0.3873,
+     "single": 0.413
     }
    },
    "diamonds": {
@@ -620,6 +792,16 @@
      "joint": 0.56,
      "given": 0.9701,
      "single": 1.2179
+    },
+    "product": {
+     "joint": 0.5763,
+     "given": 1.0221,
+     "single": 1.2138
+    },
+    "product_tails": {
+     "joint": 0.5723,
+     "given": 1.0155,
+     "single": 1.2109
     }
    },
    "energy_efficiency": {
@@ -657,6 +839,16 @@
      "joint": -0.5362,
      "given": -0.3057,
      "single": -0.0505
+    },
+    "product": {
+     "joint": -0.2673,
+     "given": 0.0216,
+     "single": 0.296
+    },
+    "product_tails": {
+     "joint": -0.5314,
+     "given": -0.2731,
+     "single": -0.0751
     }
    },
    "fifa": {
@@ -691,6 +883,16 @@
      "single": 0.2989
     },
     "both": {
+     "joint": 0.1813,
+     "given": 0.2331,
+     "single": 0.2734
+    },
+    "product": {
+     "joint": 0.1817,
+     "given": 0.2338,
+     "single": 0.2752
+    },
+    "product_tails": {
      "joint": 0.1813,
      "given": 0.2331,
      "single": 0.2734
@@ -731,6 +933,16 @@
      "joint": -0.2346,
      "given": 0.1821,
      "single": 0.2879
+    },
+    "product": {
+     "joint": 0.0574,
+     "given": 0.5365,
+     "single": 0.6228
+    },
+    "product_tails": {
+     "joint": -0.2345,
+     "given": 0.2075,
+     "single": 0.4017
     }
    },
    "naval_propulsion_plant": {
@@ -768,6 +980,16 @@
      "joint": -0.098,
      "given": 0.0688,
      "single": 0.0024
+    },
+    "product": {
+     "joint": 0.3148,
+     "given": 0.8087,
+     "single": 0.9001
+    },
+    "product_tails": {
+     "joint": 0.1701,
+     "given": 0.605,
+     "single": 0.6477
     }
    },
    "student_performance_por": {
@@ -802,6 +1024,16 @@
      "single": -0.047
     },
     "both": {
+     "joint": -0.0718,
+     "given": -0.0521,
+     "single": -0.0494
+    },
+    "product": {
+     "joint": -0.0718,
+     "given": -0.0521,
+     "single": -0.0494
+    },
+    "product_tails": {
      "joint": -0.0718,
      "given": -0.0521,
      "single": -0.0494
@@ -842,6 +1074,16 @@
      "joint": -0.1452,
      "given": 0.0074,
      "single": -0.0818
+    },
+    "product": {
+     "joint": 0.4796,
+     "given": 0.7998,
+     "single": 0.8326
+    },
+    "product_tails": {
+     "joint": -0.1223,
+     "given": 0.0941,
+     "single": 0.0356
     }
    }
   },
@@ -880,6 +1122,16 @@
     "joint": -0.0718,
     "given": 0.1713,
     "single": 0.2734
+   },
+   "product": {
+    "joint": 0.2099,
+    "given": 0.3937,
+    "single": 0.4688
+   },
+   "product_tails": {
+    "joint": 0.127,
+    "given": 0.2331,
+    "single": 0.4017
    }
   },
   "share of the gap closed": {
@@ -889,7 +1141,9 @@
    "levels": 0.602,
    "select": 0.038,
    "tails": 0.161,
-   "both": 0.82
+   "both": 0.82,
+   "product": 0.402,
+   "product_tails": 0.542
   },
   "share of the per-column gain the selector recovers": {
    "Moneyball": 0.03,
