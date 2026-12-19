@@ -126,6 +126,7 @@ def capacity(args: argparse.Namespace) -> dict:
     """Excess over the truth per cell, by kind, width, shape and atom count."""
     g = torch.Generator().manual_seed(11)
     out = {}
+    sizes = tuple(map(int, args.atoms.split(",")))
     for kind, width in ((k, w) for k in KINDS for w in WIDTHS):
         t = sample(
             args.tasks, args.rows, width, VIEWS, 2000, g, exact=True,
@@ -141,7 +142,7 @@ def capacity(args: argparse.Namespace) -> dict:
             z, _ = scores(fitted, context)
             zq, jac = scores(fitted, queries)
             for shape in ("diag", "rank", "full"):
-                for atoms in CAPACITY_ATOMS:
+                for atoms in sizes:
                     if shape == "full" and atoms > 256:
                         continue
                     fit = em(z, atoms, shape, args.steps, g)
@@ -207,6 +208,11 @@ def main() -> None:
     parser.add_argument("--rows", type=int, default=8000, help="capacity sample size")
     parser.add_argument("--kde", type=int, default=2000, help="rows the marginals use")
     parser.add_argument("--steps", type=int, default=60, help="EM iterations")
+    parser.add_argument(
+        "--atoms",
+        default=",".join(map(str, CAPACITY_ATOMS)),
+        help="atom counts for the capacity test",
+    )
     parser.add_argument("--out", default="results/population")
     args = parser.parse_args()
     torch.set_default_dtype(torch.float64)

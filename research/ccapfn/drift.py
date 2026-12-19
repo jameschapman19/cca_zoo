@@ -82,11 +82,15 @@ def main() -> None:
                         help="LABEL=path/joint.pt")  # fmt: skip
     parser.add_argument("--tasks", type=int, default=8, help="tasks per cell")
     parser.add_argument("--out", default="drift.json")
+    parser.add_argument("--device", default="cpu")
     args = parser.parse_args()
+    device = torch.device(args.device)
     models = {
-        label: load(path) for label, path in (m.split("=", 1) for m in args.model)
+        label: load(path).to(device)
+        for label, path in (m.split("=", 1) for m in args.model)
     }
-    g = torch.Generator().manual_seed(97)
+    g = torch.Generator().manual_seed(97)  # the tasks
+    draws = torch.Generator(device=device).manual_seed(98)  # the imagined rows
     out = {}
     for kind, rows in itertools.product(KINDS, ROWS):
         k = rows
@@ -94,12 +98,13 @@ def main() -> None:
             args.tasks, rows + k, WIDTH, VIEWS, 256, g, exact=True,
             kind=KINDS[kind], missing=False, density=False, ancestral=True,
         )  # fmt: skip
+        t = t.to(device)
         context, more = t.context[:, :rows], t.context[:, rows:]
         cells = t.columns.sum(1).double()[:, None]
         cell = {}
         for label, model in models.items():
             base = averaged(model, context, t.queries, t.columns, None)
-            dream = imagined(model, context, t.queries, t.columns, k, g)
+            dream = imagined(model, context, t.queries, t.columns, k, draws)
             real = averaged(model, context, t.queries, t.columns, [more] * REFITS)
             again = averaged(model, context, t.queries, t.columns, None)
             cell[label] = {
