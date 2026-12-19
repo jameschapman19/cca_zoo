@@ -281,7 +281,8 @@ def main() -> None:
             order = rng.permutation(len(x))
             test = min(TEST, len(x) // 3)
             q, c = order[:test], order[test : test + CONTEXT]
-            columns = rng.permutation(x.shape[1])[:FEATURES]
+            # the chain's last step sees every feature plus all but one target
+            columns = rng.permutation(x.shape[1])[: FEATURES - y.shape[1] + 1]
             mean, std = y[c].mean(0), y[c].std(0, ddof=1)
             assert (std > 0).all(), f"{name}: a constant target in the context"
             xc, xq = x[np.ix_(c, columns)], x[np.ix_(q, columns)]
