@@ -32,17 +32,27 @@ Mean gap to the true density over linear, monotone and flow tables at
 | 1. census64 within 0.01 of anchored | 0.029 behind | **fail** |
 | 2. census64 beats em64 by ≥ 0.005 | by 0.029 | pass |
 | 3. census256 beats census64 by ≥ 0.005 | by 0.0050 | pass, on the line |
-| 4. census64 drift ≤ anchored's | rerunning on CPU | pending |
+| 4. census64 drift ≤ anchored's | 0.0041 against 0.0036 | fail, by about the noise floor |
 | 5. no collapse (effective clusters > 8) | 62.4 of 64 in use | pass |
 
 All three cluster models are exactly self-consistent (order gap ≤ 0.0004
 nats per cell, the same as the anchored head). Training had nearly
 plateaued: census64's validation moved from 0.1316 to 0.1288 over its last
-900 of 2,893 steps. The learned M-step is worth as much as going from
-plain EM to the copula's distance, but the gap to anchored is largest on
+900 of 2,893 steps. The learned M-step closes 0.029 of plain EM's gap,
+nearly as much as plain EM gains over the copula (0.035), but the gap to
+anchored is largest on
 linear tables (0.073 against 0.048), where the anchored head borrows each
 row's tilt from its neighbours and independent-column clusters have to
 build it from many small clusters.
+
+Drift is the change in predictive density per cell when the model is given
+k imagined rows drawn from itself instead of none (zero for an exact
+Bayesian predictive), averaged over linear, monotone and flow tables at
+32–128 rows, 16 tasks each. census64 drifts 0.0041, anchored 0.0036 and
+census256 0.0009, against a re-run noise floor of 0.0002–0.0005 and a gain
+of 0.030–0.033 from k real rows. So criterion 4 fails narrowly, and
+census256 is the most coherent model we have measured: a quarter of
+anchored's drift.
 
 ## Test 2: can independent-column clusters describe real tables?
 

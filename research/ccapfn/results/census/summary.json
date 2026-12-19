@@ -66,7 +66,11 @@
     "flow": 0.1624023710465028
    }
   },
-  "drift": null,
+  "drift": {
+   "census64": 0.0040936349460676475,
+   "census256": 0.0009404826219884446,
+   "anchored": 0.003575451276490394
+  },
   "collapse": {
    "census64": {
     "effective_median": 62.41319465637207,
@@ -88,7 +92,7 @@
    "1 within 0.01 of anchored": false,
    "2 beats plain EM by 0.005": true,
    "3 256 beats 64 by 0.005": true,
-   "4 drift no larger than anchored": null,
+   "4 drift no larger than anchored": false,
    "5 no collapse": true
   }
  },
