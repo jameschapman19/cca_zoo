@@ -1310,19 +1310,14 @@ class AtomHead(nn.Module):
     :meth:`JointPFN.forward`). Each final atom-cell token gives a mean and a
     variance on the column's warped scale, so atoms' cells are independent
     given the atom; the atom tokens' average gives its weight. Column tokens
-    give the warps, as in the other heads.
-
-    With ``mix`` layers the atoms then attend to one another, column by
-    column, before their cells are read out, so they can divide the context
-    rows between them instead of each being written blind to the rest, as
-    the object queries of a set predictor do (Carion et al. 2020). These
-    layers start as the identity.
+    give the warps, as in the other heads. Each atom is written blind to the
+    others, and nothing makes them compete for rows: trained, they collapse
+    onto one product, the independence model (see CensusHead).
     """
 
-    def __init__(self, d: int, atoms: int = 64, mix: int = 0) -> None:
+    def __init__(self, d: int, atoms: int = 64) -> None:
         super().__init__()
         self.atoms = atoms
-        self.mix = nn.ModuleList(_AtomMix(d) for _ in range(mix))
         self.column = nn.Sequential(
             nn.LayerNorm(d), nn.Linear(d, 2 * d), nn.GELU(), nn.Linear(2 * d, BINS + 4)
         )
@@ -1350,8 +1345,6 @@ class AtomHead(nn.Module):
             tokens, atoms = tokens.to(dtype), atoms.to(dtype)
             mass, slope = _warp_parameters(self.column(tokens))
             marginal = Spline(mean.to(dtype), std.to(dtype), columns, mass, slope)
-            for layer in self.mix:
-                atoms = layer(atoms)
             out = self.cell(atoms)  # (b, M, c, 2)
             on = columns[:, None].to(dtype)
             mu = out[..., 0] * on
@@ -1363,6 +1356,129 @@ class AtomHead(nn.Module):
             return Joint(
                 marginal, self.share(pooled)[..., 0], mu, mu.new_zeros(b, k, c, 0),
                 noise,
+            )  # fmt: skip
+
+
+class CensusHead(nn.Module):
+    """A table's census: M atoms, each a product over cells, by neural EM.
+
+    The latent class model fitted by EM, with the network inside the M-step
+    (neural EM, Greff, van Steenkiste and Schmidhuber 2017), amortised across
+    tables. The atoms start at M context rows drawn at random, EM's classic
+    starting values (ESL 14.3.6), each cell a normal of a bandwidth read from
+    the table. Each E-step splits every context row across the atoms by its
+    exact likelihood under each, over its observed cells only, so atoms
+    compete for rows and missing cells are exact. Each M-step takes each
+    atom's weighted moments, cell by cell, shrunk towards the bandwidth as a
+    conjugate prior would, then lets the network correct its centre, spread
+    and weight: the atom's token gathers the tokens of the rows it owns, and
+    after every step the atoms attend to one another within each column. The
+    corrections start at zero, so the untrained head is plain EM from a
+    random start. Column tokens give the warps, as in the other heads.
+    """
+
+    def __init__(self, d: int, atoms: int = 64, steps: int = 2) -> None:
+        super().__init__()
+        self.atoms, self.steps = atoms, steps
+        self.column = nn.Sequential(
+            nn.LayerNorm(d), nn.Linear(d, 2 * d), nn.GELU(), nn.Linear(2 * d, BINS + 4)
+        )
+        _identity_warp(self.column[-1])
+        # kappa (centres towards 0), tau and the bandwidth h^2 (spreads), and
+        # alpha (weights), starting at 0.5, 1, 0.25 and 1.
+        self.prior = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 4))
+        with torch.no_grad():
+            self.prior[-1].weight.mul_(0.01)
+            start = torch.tensor([0.5, 1.0, 0.25, 1.0])
+            self.prior[-1].bias.copy_(start.expm1().log())
+        self.seed = nn.Parameter(torch.randn(atoms, d) * 0.02)
+        self.value = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d))
+        self.update = nn.Sequential(
+            nn.Linear(2 * d + 3, 2 * d), nn.GELU(), nn.Linear(2 * d, d)
+        )
+        self.norm = nn.LayerNorm(d)
+        self.meet = nn.ModuleList(_AtomMix(d) for _ in range(steps + 1))
+        self.cell = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 2))
+        self.share = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 1))
+        with torch.no_grad():  # corrections start at zero: plain EM
+            for last in (self.update[-1], self.cell[-1], self.share[-1]):
+                last.weight.zero_()
+                last.bias.zero_()
+
+    def forward(
+        self,
+        tokens: torch.Tensor,
+        rows: torch.Tensor,
+        context: torch.Tensor,
+        observed: torch.Tensor,
+        mean: torch.Tensor,
+        std: torch.Tensor,
+        columns: torch.Tensor,
+    ) -> Joint:
+        """A Joint from the context's column tokens and rows, as AnchoredHead's."""
+        with torch.autocast(tokens.device.type, enabled=False):
+            dtype = self.prior[-1].weight.dtype
+            tokens, rows = tokens.to(dtype), rows.to(dtype)
+            mass, slope = _warp_parameters(self.column(tokens))
+            marginal = Spline(mean.to(dtype), std.to(dtype), columns, mass, slope)
+            z = marginal(context)[0].to(dtype)
+            on = columns.to(dtype)
+            held = (observed & columns[:, None]).to(dtype)  # (b, n, c)
+            z = z * held
+            valid = held.amax(-1)  # (b, n)
+            pooled = (tokens * on[..., None]).sum(1) / on.sum(1, keepdim=True)
+            kappa, tau, width, alpha = (
+                nn.functional.softplus(self.prior(pooled)) + 0.01
+            )[:, None].split(1, -1)  # each (b, 1, 1)
+            b, n, c = z.shape
+            # M starting rows per table, without repeats while there are enough
+            keys = torch.rand(b, n, dtype=dtype, device=z.device) + 2 * (1 - valid)
+            order = keys.argsort(1)
+            count = valid.sum(1, keepdim=True).long()
+            index = order.gather(1, torch.arange(self.atoms, device=z.device) % count)
+            atoms = rows.gather(
+                1, index[..., None, None].expand(-1, -1, c, rows.shape[-1])
+            )
+            atoms = atoms + self.seed[None, :, None]  # (b, M, c, d)
+            mu = z.gather(1, index[..., None].expand(-1, -1, c))
+            logvar = width.log().expand(b, self.atoms, c)
+            logit = torch.zeros(b, self.atoms, dtype=dtype, device=z.device)
+            values = self.value(rows)  # (b, n, c, d)
+            for meet in self.meet:
+                gap = z[:, :, None] - mu[:, None]  # (b, n, M, c)
+                cell = -0.5 * (
+                    LOG2PI + logvar[:, None] + gap**2 / logvar.exp()[:, None]
+                )
+                split = torch.softmax(
+                    logit[:, None] + (cell * held[:, :, None]).sum(-1), -1
+                )
+                share = split * valid[..., None]  # (b, n, M)
+                owned = share[..., None] * held[:, :, None]  # (b, n, M, c)
+                weight = owned.sum(1)  # (b, M, c)
+                centre = (owned * z[:, :, None]).sum(1) / (weight + kappa)
+                scatter = (owned * (z[:, :, None] - centre[:, None]) ** 2).sum(1)
+                var = (scatter + kappa * centre**2 + tau * width) / (weight + tau)
+                gathered = torch.einsum("bnmc,bncd->bmcd", owned, values)
+                gathered = gathered / weight.clamp_min(1e-6)[..., None]
+                stats = torch.stack([centre, var.log(), weight.log1p()], -1)
+                atoms = atoms + self.update(
+                    torch.cat([self.norm(atoms), gathered, stats], -1)
+                )
+                atoms = meet(atoms)
+                shift, stretch = self.cell(atoms).unbind(-1)
+                mu = (centre + shift) * on[:, None]
+                logvar = torch.where(
+                    on[:, None] > 0, (var + NOISE).log() + stretch, 0.0
+                )
+                mass = share.sum(1)  # (b, M)
+                pooled_atoms = (atoms * on[:, None, :, None]).sum(2) / on.sum(1)[
+                    :, None, None
+                ]
+                logit = (mass + alpha[..., 0]).log() + self.share(pooled_atoms)[..., 0]
+                logit = logit - logit.logsumexp(-1, keepdim=True)
+            return Joint(
+                marginal, logit, mu, mu.new_zeros(b, self.atoms, c, 0),
+                logvar.exp() + NOISE,
             )  # fmt: skip
 
 
@@ -1693,7 +1809,7 @@ class JointPFN(nn.Module):
             "tails": lambda: KernelHead(d, simple=True, centre=True),
             "population": lambda: PopulationHead(d, components, rank, steps),
             "atoms": lambda: AtomHead(d, components),
-            "census": lambda: AtomHead(d, components, mix=2),
+            "census": lambda: CensusHead(d, components, steps),
         }
         self.head = heads[head]()
 

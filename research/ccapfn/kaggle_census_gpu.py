@@ -1,15 +1,16 @@
 """Kaggle script: TabCensus's first test, in one GPU session.
 
-On the session's two T4s, the census head trains with 64 atoms and with 256
-atoms at once, then the plain atom head (64 atoms written blind to one
-another) as the ablation of atom-to-atom attention. Every arm uses the
-anchored all-kinds run's recipe and task stream (v0's K = 1 checkpoint, seed
-0, 8000 cells, 2,893 updates), so it differs from that run in the head alone.
-Meanwhile the CPU runs the capacity test (atoms.py), the atom family fitted
-by EM to large samples. Then evaluate_joint.py scores every arm and the
-anchored checkpoint on fresh synthetic tasks against their exact densities
-and the copula, and drift.py measures the martingale drift of the census
-arms and the anchored head. DESIGN in TABCENSUS.md.
+On the session's two T4s, the census head (neural EM) trains with 64 atoms
+and with 256 atoms at once, then the amortised-EM population head (64
+diagonal atoms, closed-form M-step) as the test of the network's M-step.
+Every arm uses the anchored all-kinds run's recipe and task stream (v0's
+K = 1 checkpoint, seed 0, 8000 cells, 2,893 updates), so it differs from
+that run in the head alone. Meanwhile the CPU runs the capacity test
+(atoms.py), the atom family fitted by EM to large synthetic samples. Then
+evaluate_joint.py scores every arm and the anchored checkpoint on fresh
+synthetic tasks against their exact densities and the copula, and drift.py
+measures the martingale drift of the census arms and the anchored head.
+Design and pre-registered criteria in TABCENSUS.md.
 """
 
 import os
@@ -43,7 +44,7 @@ def run(args: list[str], log: str, threads: int = 1) -> subprocess.Popen:
     )  # fmt: skip
 
 
-def train(arm: str, head: str, atoms: int, gpu: int) -> subprocess.Popen:
+def train(arm: str, head: str, atoms: int, gpu: int, *extra: str) -> subprocess.Popen:
     """One arm on one GPU."""
     os.makedirs(arm, exist_ok=True)
     return run(
@@ -52,7 +53,7 @@ def train(arm: str, head: str, atoms: int, gpu: int) -> subprocess.Popen:
             "--head", head, "--components", str(atoms),
             "--cells", "8000", "--steps", "2893", "--minutes", "600", "--seed", "0",
             "--log-every", "50", "--validate-every", "400", "--save-every", "400",
-            "--checks", "16", "--out", arm,
+            "--checks", "16", "--out", arm, *extra,
         ],
         f"{arm}/stdout.txt",
     )  # fmt: skip
@@ -65,7 +66,7 @@ capacity = run(
 )  # fmt: skip
 c64, c256 = train("census64", "census", 64, 0), train("census256", "census", 256, 1)
 assert c64.wait() == 0, "census64 failed"
-plain = train("atoms64", "atoms", 64, 0)
+em = train("em64", "population", 64, 0, "--rank", "0")
 assert c256.wait() == 0, "census256 failed"
 drift = run(
     ["drift.py", "--model=census64=census64/joint.pt",
@@ -74,10 +75,10 @@ drift = run(
      "--out", "drift.json"],
     "drift.txt",
 )  # fmt: skip
-assert plain.wait() == 0, "atoms64 failed"
+assert em.wait() == 0, "em64 failed"
 evaluate = run(
     ["evaluate_joint.py", "--model=census64=census64/joint.pt",
-     "--model=census256=census256/joint.pt", "--model=atoms64=atoms64/joint.pt",
+     "--model=census256=census256/joint.pt", "--model=em64=em64/joint.pt",
      "--model=anchored=anchored.pt",
      "--tasks", "64", "--kinds", "linear,monotone,flow", "--device", "cuda:0",
      "--out", "eval"],

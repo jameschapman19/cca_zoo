@@ -16,8 +16,16 @@ validation context, EM for every M in CONTEXT_ATOMS and both diagonal and full
 atoms, picking the fit with the best BIC. It is the population head without
 the network.
 
+``real`` asks the capacity question of real tables, where no truth exists:
+on each OpenML-CTR23 table's continuous columns, with 8 and with 16 columns
+drawn at random, EM fits each family to up to ``--rows`` rows and scores
+held-out rows, reported as the gain per cell over the Gaussian copula (one
+full atom). Whether product atoms can beat the copula on real data with
+plenty of rows, and how many it takes, bounds what TabCensus can reach.
+
 Run: python atoms.py capacity --out results/population
      python atoms.py context --out results/population
+     python atoms.py real --cache openml --out results/census
 """
 
 from __future__ import annotations
@@ -28,6 +36,8 @@ import math
 from pathlib import Path
 
 import copula
+import numpy as np
+import pandas as pd
 import torch
 from prior import KINDS, Tasks, sample
 
@@ -200,10 +210,55 @@ def context(args: argparse.Namespace) -> dict:
     return out
 
 
+def real(args: argparse.Namespace) -> dict:
+    """Held-out gain per cell over the copula, by table, columns, shape and M."""
+    from evaluate_real import continuous, fetch
+
+    g = torch.Generator().manual_seed(13)
+    rng = np.random.default_rng(13)
+    sizes = tuple(map(int, args.atoms.split(",")))
+    families = [("diag", m) for m in sizes] + [("full", m) for m in (4, 16)]
+    out = {}
+    for name, (path, ignored) in sorted(fetch(Path(args.cache)).items()):
+        data = continuous(pd.read_parquet(path), ignored)
+        n, available = data.shape
+        if available < 4:
+            continue
+        for c in sorted({min(8, available), min(16, available)}):
+            for _ in range(args.tasks):
+                picked = rng.permutation(available)[:c]
+                order = rng.permutation(n)
+                test = order[: min(2000, n // 5)]
+                train = order[len(test) :][: args.rows]
+                x = torch.from_numpy(data[np.ix_(train, picked)])
+                xq = torch.from_numpy(data[np.ix_(test, picked)])
+                kde = min(args.kde, len(x))
+                fitted = copula.fit(
+                    x[None, :kde], torch.ones(1, kde, dtype=torch.bool),
+                    torch.ones(1, c, dtype=torch.bool),
+                )  # fmt: skip
+                z, _ = scores(fitted, x)
+                zq, _ = scores(fitted, xq)
+                base = mixture_log_prob(zq, em(z, 1, "full", args.steps, g))
+                for shape, atoms in families:
+                    if atoms * 4 > len(x):
+                        continue
+                    fit = em(z, atoms, shape, args.steps, g)
+                    gain = float((mixture_log_prob(zq, fit) - base).mean()) / c
+                    out.setdefault(name, {}).setdefault(
+                        f"{c}/{shape}/{atoms}", []
+                    ).append(gain)
+                    print(name, n, c, shape, atoms, round(gain, 4), flush=True)
+    return {
+        name: {k: sum(v) / len(v) for k, v in cells.items()}
+        for name, cells in out.items()
+    }
+
+
 def main() -> None:
     """Parse arguments, run one test and save it."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("test", choices=("capacity", "context"))
+    parser.add_argument("test", choices=("capacity", "context", "real"))
     parser.add_argument("--tasks", type=int, default=2, help="tasks per cell")
     parser.add_argument("--rows", type=int, default=8000, help="capacity sample size")
     parser.add_argument("--kde", type=int, default=2000, help="rows the marginals use")
@@ -213,10 +268,11 @@ def main() -> None:
         default=",".join(map(str, CAPACITY_ATOMS)),
         help="atom counts for the capacity test",
     )
+    parser.add_argument("--cache", default="openml", help="real tables' parquet files")
     parser.add_argument("--out", default="results/population")
     args = parser.parse_args()
     torch.set_default_dtype(torch.float64)
-    result = capacity(args) if args.test == "capacity" else context(args)
+    result = {"capacity": capacity, "context": context, "real": real}[args.test](args)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{args.test}.json").write_text(json.dumps(result, indent=1))
