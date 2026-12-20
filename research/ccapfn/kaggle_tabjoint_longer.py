@@ -1,10 +1,11 @@
-"""Kaggle script: train the heavy-tailed cluster head longer, at 64 and 128.
+"""Kaggle script: train the heavy-tailed cluster head longer, with a lower floor.
 
 Both arms continue results/tabjoint_tilted/tilted_t/joint.pt (64 heavy-tailed
 tilted clusters on TabPFN's body, 420 minutes) with a fresh learning-rate
-schedule on a new task stream (seed 1) for TRAIN_MINUTES. ``long64`` keeps
-64 clusters; ``long128`` doubles them, its extra clusters seeded by repeating
-the checkpoint's. Design and pre-registered criteria:
+schedule on a new task stream (seed 1) for TRAIN_MINUTES. ``long64`` keeps the
+head as it is; ``low64`` lowers each cluster's least variance per column from
+1e-4 to 1e-6 (``--head tilted_low``), which nearexact.py found near-exact
+tables need. Design and pre-registered criteria:
 results/tabjoint_longer/DESIGN.md.
 Each arm then scores, in order of priority and only while time is left before
 DEADLINE:
@@ -43,7 +44,7 @@ ROWS = "32,64,128,256"
 WARM = "results/tabjoint_tilted/tilted_t/joint.pt"
 ARMS = {
     "long64": ["--head", "tilted_t", "--components", "64", "--seed", "1"],
-    "long128": ["--head", "tilted_t", "--components", "128", "--seed", "1"],
+    "low64": ["--head", "tilted_low", "--components", "64", "--seed", "1"],
 }
 SMOKE = MODE == "smoke"
 TRAIN_MINUTES = 6 if SMOKE else 510

@@ -1032,19 +1032,19 @@ def _diagonal_log(
 
 
 def _rescaled(
-    cov: torch.Tensor, stretch: torch.Tensor, on: torch.Tensor
+    cov: torch.Tensor, stretch: torch.Tensor, on: torch.Tensor, floor: float
 ) -> torch.Tensor:
     """Covariances (b, K, c, c) with column j's variance times exp(stretch_j).
 
     Correlations are kept; padded columns (``on`` (b, c) zero) become unit and
-    independent, and every diagonal gets NOISE.
+    independent, and every diagonal gets ``floor``.
     """
     scale = (stretch / 2).exp() * on[:, None] + (1 - on[:, None])
     square = on[:, None, :, None] * on[:, None, None, :]
     eye = torch.eye(cov.shape[-1], dtype=cov.dtype, device=cov.device)
     outside = torch.diag_embed(1 - on)[:, None]
     return (
-        cov * scale[..., :, None] * scale[..., None, :] * square + outside + NOISE * eye
+        cov * scale[..., :, None] * scale[..., None, :] * square + outside + floor * eye
     )
 
 
@@ -1478,7 +1478,10 @@ class CensusHead(nn.Module):
     read from the column tokens and starting near the Gaussian, so a near-exact
     relation's outlying rows keep some probability (the t-kernel head's
     finding); EM still fits Gaussian moments, and the network's corrections
-    absorb the difference.
+    absorb the difference. ``floor`` is the least variance a tilted atom gives
+    any column, in normal scores: the default NOISE, a standard deviation of
+    0.01, costs near-exact relations dearly (results/tabjoint_longer); JITTER
+    lets them be as thin as the rows show.
     """
 
     def __init__(
@@ -1489,9 +1492,10 @@ class CensusHead(nn.Module):
         tilt: bool = False,
         warps: bool = True,
         tails: bool = False,
+        floor: float = NOISE,
     ) -> None:
         super().__init__()
-        self.atoms, self.steps, self.tilt = atoms, steps, tilt
+        self.atoms, self.steps, self.tilt, self.floor = atoms, steps, tilt, floor
         if warps:
             self.column = nn.Sequential(
                 nn.LayerNorm(d),
@@ -1602,7 +1606,7 @@ class CensusHead(nn.Module):
                     on[:, None] > 0, (var + NOISE).log() + stretch, 0.0
                 )
                 if self.tilt:
-                    cov = _rescaled(cov, stretch, on)
+                    cov = _rescaled(cov, stretch, on, self.floor)
                 logit = self._weights(atoms, on, share.sum(1), alpha)
             if self.tilt:
                 loading = torch.linalg.cholesky(cov) * on[:, None, :, None]

@@ -194,6 +194,7 @@ def arguments() -> argparse.ArgumentParser:
             "census",
             "tilted",
             "tilted_t",
+            "tilted_low",
             "masked",
         ),
         default="columns",

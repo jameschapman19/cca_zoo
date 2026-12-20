@@ -31,7 +31,7 @@ from collections.abc import Callable
 from functools import cache
 
 import torch
-from joint import AnchoredHead, Bars, CensusHead, Joint, KernelHead
+from joint import JITTER, AnchoredHead, Bars, CensusHead, Joint, KernelHead
 from model import Layer, moments
 from torch import nn
 from torch.utils.checkpoint import checkpoint
@@ -221,6 +221,9 @@ class TabJoint(nn.Module):
             "tilted": lambda: CensusHead(d, components, steps, tilt=True, warps=False),
             "tilted_t": lambda: CensusHead(
                 d, components, steps, tilt=True, warps=False, tails=True
+            ),
+            "tilted_low": lambda: CensusHead(
+                d, components, steps, tilt=True, warps=False, tails=True, floor=JITTER
             ),
         }
         self.head = heads_[head]()
