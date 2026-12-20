@@ -265,3 +265,11 @@ E. **Few tilted atoms suffice:** tilted16 is within 0.005 of tilted64.
   setting if C passes.
 - B fails: the atom route trails the row-anchored head on accuracy, and its
   case rests on coherence and cost alone.
+
+**Test 5 result** (`results/tilted/README.md`). Tilted64 scored 0.105 against
+the anchored head's 0.104 (A passes), beating census64 by 0.028 (B passes);
+five EM rounds changed nothing (C fails); drift 0.0044 against 0.0042, within
+run-to-run noise (D fails narrowly); tilted16 was 0.001 behind tilted64 (E
+passes). On the real tables tilted64 is ahead of the copula on 22 of 23, like
+the anchored head, with a median per-table gap to it of 0.003. Decision:
+tilted atoms are the head; next, the full version on TabPFN's body.
