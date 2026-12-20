@@ -27,6 +27,7 @@ slot s.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import torch
@@ -48,6 +49,10 @@ class PriorConfig:
     noise_low: float = 0.1
     noise_high: float = 1.0
     confounded_prob: float = 0.3
+    # "uniform": magnitudes U(weight_low, weight_high); "halfnormal": low + |N(0, 1)|
+    weight_dist: str = "uniform"
+    # "uniform" or "loguniform" over [noise_low, noise_high]
+    noise_dist: str = "uniform"
     # do-values ~ U(mean +/- 3 sd): the +/- 2 sd range, widened by 50%
     value_spread: float = 3.0
     max_context: int = 200
@@ -59,6 +64,17 @@ class PriorConfig:
     samples: int = 1
     # hook for MLP mechanisms, not implemented yet
     mechanism: str = "linear"
+
+
+# The brief's bounds let a PFN identify most effects from observational data alone
+# (milestone 1). This variant widens them so that shortcut mostly disappears.
+WIDENED = PriorConfig(
+    weight_dist="halfnormal",
+    weight_low=0.2,
+    noise_dist="loguniform",
+    noise_low=0.05,
+    noise_high=2.0,
+)
 
 
 @dataclass
@@ -137,15 +153,39 @@ def _uniform(
     return low + (high - low) * torch.rand(shape, generator=generator, device=device)
 
 
-def _signed_uniform(
+def _weights(
     shape: tuple[int, ...],
-    low: float,
-    high: float,
+    config: PriorConfig,
     generator: torch.Generator,
     device: Device,
 ) -> Tensor:
+    """Edge weights and confounder loadings: a random sign times a magnitude."""
     sign = torch.randint(0, 2, shape, generator=generator, device=device) * 2 - 1
-    return _uniform(shape, low, high, generator, device) * sign
+    low, high = config.weight_low, config.weight_high
+    if config.weight_dist == "uniform":
+        magnitude = _uniform(shape, low, high, generator, device)
+    elif config.weight_dist == "halfnormal":
+        normal = torch.randn(shape, generator=generator, device=device)
+        magnitude = low + normal.abs()
+    else:
+        raise ValueError(f"unknown weight_dist {config.weight_dist!r}")
+    return magnitude * sign
+
+
+def _noise(
+    shape: tuple[int, ...],
+    config: PriorConfig,
+    generator: torch.Generator,
+    device: Device,
+) -> Tensor:
+    """Noise sds."""
+    low, high = config.noise_low, config.noise_high
+    if config.noise_dist == "uniform":
+        return _uniform(shape, low, high, generator, device)
+    if config.noise_dist == "loguniform":
+        log = _uniform(shape, math.log(low), math.log(high), generator, device)
+        return log.exp()
+    raise ValueError(f"unknown noise_dist {config.noise_dist!r}")
 
 
 def sample_scms(
@@ -163,10 +203,8 @@ def sample_scms(
     forward = torch.ones(D, D, dtype=torch.bool, device=device).triu(1)
     coin = torch.rand(shape, generator=generator, device=device) < config.edge_prob
     edges = forward & both & coin
-    w_low, w_high = config.weight_low, config.weight_high
-    weights = _signed_uniform(shape, w_low, w_high, generator, device) * edges
-    noise = _uniform((batch, D), config.noise_low, config.noise_high, generator, device)
-    noise = noise * present
+    weights = _weights(shape, config, generator, device) * edges
+    noise = _noise((batch, D), config, generator, device) * present
 
     # The confounder hits two distinct present variables, picked by a random key.
     key = torch.rand(batch, D, generator=generator, device=device)
@@ -174,7 +212,7 @@ def sample_scms(
     hit = torch.zeros(batch, D, dtype=torch.bool, device=device).scatter(1, pair, True)
     coin = torch.rand(batch, generator=generator, device=device)
     confounded = coin < config.confounded_prob
-    loading = _signed_uniform((batch, D), w_low, w_high, generator, device)
+    loading = _weights((batch, D), config, generator, device)
     confounder = loading * (hit & confounded[:, None])
 
     # Slots: present variables in a random order, then padding in canonical order.
