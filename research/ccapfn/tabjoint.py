@@ -18,7 +18,8 @@ features can learn the joint structure its single-target pretraining never
 asked for, while the marginals stay with the frozen original.
 The anchored head splits the context rows across K Gaussian components over
 the normal scores by regularised EM; the kernel head gives every context row
-its own component. Nothing here sees a query row's values, so
+its own component; the tilted head fits K full-covariance clusters by neural
+EM (joint.CensusHead). Nothing here sees a query row's values, so
 every query, under any mask, is exact arithmetic on one joint density.
 """
 
@@ -30,7 +31,7 @@ from collections.abc import Callable
 from functools import cache
 
 import torch
-from joint import AnchoredHead, Bars, Joint, KernelHead
+from joint import AnchoredHead, Bars, CensusHead, Joint, KernelHead
 from model import Layer, moments
 from torch import nn
 from torch.utils.checkpoint import checkpoint
@@ -217,6 +218,10 @@ class TabJoint(nn.Module):
             "kernel": lambda: KernelHead(d, warps=False),
             "simple": lambda: KernelHead(d, warps=False, simple=True),
             "tails": lambda: KernelHead(d, warps=False, simple=True, centre=True),
+            "tilted": lambda: CensusHead(d, components, steps, tilt=True, warps=False),
+            "tilted_t": lambda: CensusHead(
+                d, components, steps, tilt=True, warps=False, tails=True
+            ),
         }
         self.head = heads_[head]()
 

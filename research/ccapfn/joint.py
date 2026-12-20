@@ -1471,17 +1471,41 @@ class CensusHead(nn.Module):
     the normal-inverse-Wishart one towards the bandwidth times the identity,
     and the network's stretch rescales each column of an atom while keeping
     its correlations.
+
+    Without ``warps`` the marginals come from outside, as TabPFN's bar
+    distributions in TabJoint, through ``fit``. With ``tails`` every atom is a
+    multivariate t with the same scale matrix and one tail weight per table,
+    read from the column tokens and starting near the Gaussian, so a near-exact
+    relation's outlying rows keep some probability (the t-kernel head's
+    finding); EM still fits Gaussian moments, and the network's corrections
+    absorb the difference.
     """
 
     def __init__(
-        self, d: int, atoms: int = 64, steps: int = 2, tilt: bool = False
+        self,
+        d: int,
+        atoms: int = 64,
+        steps: int = 2,
+        tilt: bool = False,
+        warps: bool = True,
+        tails: bool = False,
     ) -> None:
         super().__init__()
         self.atoms, self.steps, self.tilt = atoms, steps, tilt
-        self.column = nn.Sequential(
-            nn.LayerNorm(d), nn.Linear(d, 2 * d), nn.GELU(), nn.Linear(2 * d, BINS + 4)
-        )
-        _identity_warp(self.column[-1])
+        if warps:
+            self.column = nn.Sequential(
+                nn.LayerNorm(d),
+                nn.Linear(d, 2 * d),
+                nn.GELU(),
+                nn.Linear(2 * d, BINS + 4),
+            )
+            _identity_warp(self.column[-1])
+        self.tails = None
+        if tails:
+            self.tails = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 1))
+            with torch.no_grad():
+                self.tails[-1].weight.mul_(0.01)
+                self.tails[-1].bias.fill_(math.log(26.0))
         # kappa (centres towards 0), tau and the bandwidth h^2 (spreads), and
         # alpha (weights), starting at 0.5, 1, 0.25 and 1.
         self.prior = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 4))
@@ -1516,9 +1540,23 @@ class CensusHead(nn.Module):
         """A Joint from the context's column tokens and rows, as AnchoredHead's."""
         with torch.autocast(tokens.device.type, enabled=False):
             dtype = self.prior[-1].weight.dtype
-            tokens, rows = tokens.to(dtype), rows.to(dtype)
-            mass, slope = _warp_parameters(self.column(tokens))
+            mass, slope = _warp_parameters(self.column(tokens.to(dtype)))
             marginal = Spline(mean.to(dtype), std.to(dtype), columns, mass, slope)
+            return self.fit(marginal, tokens, rows, context, observed)
+
+    def fit(
+        self,
+        marginal: Spline | Bars,
+        tokens: torch.Tensor,
+        rows: torch.Tensor,
+        context: torch.Tensor,
+        observed: torch.Tensor,
+    ) -> Joint:
+        """The Joint of the given marginals and the census EM fits to the context."""
+        with torch.autocast(tokens.device.type, enabled=False):
+            dtype = self.prior[-1].weight.dtype
+            tokens, rows = tokens.to(dtype), rows.to(dtype)
+            columns = marginal.columns
             z = marginal(context)[0].to(dtype)
             on = columns.to(dtype)
             held = (observed & columns[:, None]).to(dtype)  # (b, n, c)
@@ -1568,7 +1606,9 @@ class CensusHead(nn.Module):
                 logit = self._weights(atoms, on, share.sum(1), alpha)
             if self.tilt:
                 loading = torch.linalg.cholesky(cov) * on[:, None, :, None]
-                return Joint(marginal, logit, mu, loading, torch.full_like(mu, JITTER))
+                dof = None if self.tails is None else 2 + self.tails(pooled).exp()
+                noise = torch.full_like(mu, JITTER)
+                return Joint(marginal, logit, mu, loading, noise, dof=dof)
             empty = mu.new_zeros(b, self.atoms, c, 0)
             return Joint(marginal, logit, mu, empty, logvar.exp() + NOISE)
 
@@ -1971,6 +2011,12 @@ def warm_from_joint(model: JointPFN, checkpoint: Path) -> None:
     state = torch.load(checkpoint, map_location="cpu")["model"]
     if state.keys() <= model.state_dict().keys():
         model.load_state_dict(state, strict=False)
+        return
+    if not hasattr(model, "body"):  # TabJoint: TabPFN gives the marginals
+        kept = {k: v for k, v in state.items() if not k.startswith("head.")}
+        missing, unexpected = model.load_state_dict(kept, strict=False)
+        assert not unexpected, unexpected
+        assert all(k.startswith("head.") for k in missing), missing
         return
     model.body.load_state_dict(
         {k.removeprefix("body."): v for k, v in state.items() if k.startswith("body.")}

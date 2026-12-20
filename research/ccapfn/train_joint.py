@@ -193,6 +193,7 @@ def arguments() -> argparse.ArgumentParser:
             "atoms",
             "census",
             "tilted",
+            "tilted_t",
             "masked",
         ),
         default="columns",
