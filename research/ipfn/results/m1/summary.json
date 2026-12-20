@@ -1,0 +1,45 @@
+{
+  "config": {
+    "min_vars": 3,
+    "max_vars": 5,
+    "edge_prob": 0.5,
+    "weight_low": 0.5,
+    "weight_high": 2.0,
+    "noise_low": 0.1,
+    "noise_high": 1.0,
+    "confounded_prob": 0.3,
+    "value_spread": 3.0,
+    "max_context": 200,
+    "min_observational": 16,
+    "max_mask": 0.3,
+    "queries": 32,
+    "samples": 1,
+    "mechanism": "linear"
+  },
+  "seed": 0,
+  "scms": 4000,
+  "samples_per_check": 2000,
+  "tolerance": 0.05,
+  "interventional": {
+    "rejected_at_5pc": 0.04800000041723251,
+    "rejected_at_1pc": 0.009999999776482582,
+    "uniformity_pvalue": 0.17862199272366308,
+    "confounded_share": 0.31349998712539673
+  },
+  "observational": {
+    "checks": 16066,
+    "rejected_at_5pc": 0.0516618937253952,
+    "uniformity_pvalue": 0.31097296606494473
+  },
+  "backdoor_with_true_graph": {
+    "unconfounded_max_error": 2.0979544501642522e-07,
+    "confounded_biased_share": 0.18791946308724833,
+    "median_bias_when_biased": 0.811377630024723
+  },
+  "markov_equivalence_unconfounded": {
+    "ambiguous_share": 0.46175,
+    "ambiguous_share_inside_prior_support": 0.0825,
+    "share_with_several_supported_graphs": 0.244,
+    "median_spread_when_ambiguous": 0.7896224098679663
+  }
+}
