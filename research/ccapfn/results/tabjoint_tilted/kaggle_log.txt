@@ -1,0 +1,67 @@
+ERROR: pip's dependency resolver does not currently take into account all the packages that are installed. This behaviour is the source of the following dependency conflicts.
+libcuml-cu13 26.6.0 requires cuda-toolkit[cublas,cufft,curand,cusolver,cusparse]==13.*, but you have cuda-toolkit 12.8.1 which is incompatible.
+cuml-cu13 26.6.0 requires cuda-toolkit[cublas,cufft,curand,cusolver,cusparse]==13.*, but you have cuda-toolkit 12.8.1 which is incompatible.
+cudf-cu13 26.6.0 requires cuda-toolkit[nvcc,nvrtc]==13.*, but you have cuda-toolkit 12.8.1 which is incompatible.
+libcugraph-cu13 26.6.0 requires cuda-toolkit[cublas,curand,cusolver,cusparse,nvrtc]==13.*, but you have cuda-toolkit 12.8.1 which is incompatible.
+cuda-python 13.0.3 requires cuda-bindings~=13.0.3, but you have cuda-bindings 12.9.11 which is incompatible.
+libcuvs-cu13 26.6.0 requires cuda-toolkit[cublas,curand,cusolver,cusparse,nvrtc]==13.*, but you have cuda-toolkit 12.8.1 which is incompatible.
+libraft-cu13 26.6.0 requires cuda-toolkit[cublas,curand,cusolver,cusparse]==13.*, but you have cuda-toolkit 12.8.1 which is incompatible.
+full ['GPU 0: Tesla T4 (UUID: GPU-fdd6166b-f2dd-d9d3-9daf-04f1e8fcdf71)', 'GPU 1: Tesla T4 (UUID: GPU-80bf5d7c-ad0d-afda-502b-4810435801ab)']
+2.11.0+cu128 ['sm_75', 'sm_80', 'sm_86', 'sm_90', 'sm_100', 'sm_120']
+2.11.0+cu128 ['sm_75', 'sm_80', 'sm_86', 'sm_90', 'sm_100', 'sm_120']
+tilted failed stages: []
+== train: train_joint.py --device cuda --amp --body tabpfn --components 64 --cards table --rows 32,64,128,256 --causal 0.5 --discrete 0.25 --cells 20000 --minutes 420 --log-every 50 --validate-every 1000 --save-every 500 --keep 60 180 --out run_tilted --warm-joint results/tabjoint_gpu/tuned/joint.pt --tune-tabpfn --lr 1e-5 --head tilted --seed 0
+== train exit 0 after 426.9 min
+== real: evaluate_real.py --model=tabjoint_tilted=run_tilted/joint.pt*4p --model=tabjoint_tilted_single=run_tilted/joint.pt --device cuda --cache openml_cache --chunk 16 --held-out 64 --tasks 16 --out run_tilted/eval_real
+== real exit 0 after 18.1 min
+== discrete: evaluate_real.py --discrete --model=tabjoint_tilted=run_tilted/joint.pt*4p --device cuda --cache openml_cache --chunk 16 --held-out 64 --tasks 16 --out run_tilted/eval_discrete
+== discrete exit 0 after 12.8 min
+== synthetic: evaluate_joint.py --model=tabjoint_tilted_single=run_tilted/joint.pt --device cuda --tasks 64 --out run_tilted/eval_joint
+== synthetic exit 0 after 18.8 min
+== snapshots: evaluate_real.py --model=tabjoint_tilted_60min=run_tilted/joint_60min.pt --model=tabjoint_tilted_180min=run_tilted/joint_180min.pt --device cuda --cache openml_cache --chunk 16 --held-out 64 --tasks 16 --out run_tilted/eval_snapshots
+== snapshots exit 0 after 12.2 min
+6763233925, "single": -1.2667242623236257}}
+wave_energy/4/64 {"copula": {"joint": -1.3406554603478145, "given": -1.3273646233010234, "single": -1.2725294766252535}, "tabjoint_tilted_60min": {"joint": -1.2060414055752304, "given": -1.2040739064828623, "single": -1.1551543828076116}, "tabjoint_tilted_180min": {"joint": -1.2098470898502243, "given": -1.2093827984786722, "single": -1.1568656652210645}}
+wave_energy/4/128 {"copula": {"joint": -1.3073953037739288, "given": -1.2968975040425166, "single": -1.2635932681010362}, "tabjoint_tilted_60min": {"joint": -1.1609505319502524, "given": -1.14359206723297, "single": -1.106521103597104}, "tabjoint_tilted_180min": {"joint": -1.1607989690965361, "given": -1.1433462724626622, "single": -1.1063376870666142}}
+wave_energy/4/256 {"copula": {"joint": -1.2675217090172037, "given": -1.2308158230225126, "single": -1.2675058924877853}, "tabjoint_tilted_60min": {"joint": -1.1119816673142688, "given": -1.0815228277630342, "single": -1.0973273682777382}, "tabjoint_tilted_180min": {"joint": -1.1066485194003528, "given": -1.0702721879048442, "single": -1.084239421588982}}
+wave_energy/8/32 {"copula": {"joint": -1.37338724474982, "given": -1.3550018765691245, "single": -1.2966159872411682}, "tabjoint_tilted_60min": {"joint": -1.2890876372927818, "given": -1.2508971405870448, "single": -1.1801907869472004}, "tabjoint_tilted_180min": {"joint": -1.2988324397826583, "given": -1.2635716833518675, "single": -1.1820528947233058}}
+wave_energy/8/64 {"copula": {"joint": -1.3239482466871295, "given": -1.3027289038002527, "single": -1.2980568292076964}, "tabjoint_tilted_60min": {"joint": -1.1957670924956156, "given": -1.1797196052166903, "single": -1.1709113829217535}, "tabjoint_tilted_180min": {"joint": -1.198051525024156, "given": -1.1820612843588574, "single": -1.1788559845097046}}
+wave_energy/8/128 {"copula": {"joint": -1.270715928917964, "given": -1.2252470400183544, "single": -1.2249346970897945}, "tabjoint_tilted_60min": {"joint": -1.1252863803289388, "given": -1.079553224900859, "single": -1.100757455810189}, "tabjoint_tilted_180min": {"joint": -1.1242686412639473, "given": -1.0771192628674184, "single": -1.097313768587291}}
+wave_energy/8/256 {"copula": {"joint": -1.2465956786077612, "given": -1.2062985248784284, "single": -1.1901166680269155}, "tabjoint_tilted_60min": {"joint": -1.086505868680581, "given": -1.0446359406419006, "single": -1.0407440852154375}, "tabjoint_tilted_180min": {"joint": -1.0717931485413186, "given": -1.0205581173339147, "single": -1.018212327152896}}
+white_wine/4/32 {"copula": {"joint": -1.1809211569890072, "given": -1.02513355605885, "single": -1.1003300127589621}, "tabjoint_tilted_60min": {"joint": -1.1180450133516289, "given": -0.9588674635149979, "single": -1.0468205184463062}, "tabjoint_tilted_180min": {"joint": -1.1106622900151215, "given": -0.9485195969841573, "single": -1.0514227004043408}}
+white_wine/4/64 {"copula": {"joint": -1.080300155276459, "given": -0.8884731592372327, "single": -0.7898312342422068}, "tabjoint_tilted_60min": {"joint": -1.0144666860712157, "given": -0.8325810823611284, "single": -0.7236756885771545}, "tabjoint_tilted_180min": {"joint": -1.0114013669380917, "given": -0.8306821261088663, "single": -0.7196356505968513}}
+white_wine/4/128 {"copula": {"joint": -1.0581540441455672, "given": -0.8648529382392756, "single": -0.8883829843904472}, "tabjoint_tilted_60min": {"joint": -0.9835735689625013, "given": -0.797227755417669, "single": -0.7959691291477697}, "tabjoint_tilted_180min": {"joint": -0.9747332522222376, "given": -0.786447274882589, "single": -0.7860983450234102}}
+white_wine/4/256 {"copula": {"joint": -1.0389236701675408, "given": -0.9281701206404449, "single": -0.8249386911508463}, "tabjoint_tilted_60min": {"joint": -0.9681815247205103, "given": -0.8406161017003445, "single": -0.7140636153793856}, "tabjoint_tilted_180min": {"joint": -0.9583007779059549, "given": -0.8276959491491604, "single": -0.678551108417563}}
+== snapshots exit 0 after 12.2 min
+
+tilted_t failed stages: []
+== train: train_joint.py --device cuda --amp --body tabpfn --components 64 --cards table --rows 32,64,128,256 --causal 0.5 --discrete 0.25 --cells 20000 --minutes 420 --log-every 50 --validate-every 1000 --save-every 500 --keep 60 180 --out run_tilted_t --warm-joint results/tabjoint_gpu/tuned/joint.pt --tune-tabpfn --lr 1e-5 --head tilted_t --seed 0
+== train exit 0 after 426.8 min
+== real: evaluate_real.py --model=tabjoint_tilted_t=run_tilted_t/joint.pt*4p --model=tabjoint_tilted_t_single=run_tilted_t/joint.pt --device cuda --cache openml_cache --chunk 16 --held-out 64 --tasks 16 --out run_tilted_t/eval_real
+== real exit 0 after 18.0 min
+== discrete: evaluate_real.py --discrete --model=tabjoint_tilted_t=run_tilted_t/joint.pt*4p --device cuda --cache openml_cache --chunk 16 --held-out 64 --tasks 16 --out run_tilted_t/eval_discrete
+== discrete exit 0 after 12.7 min
+== synthetic: evaluate_joint.py --model=tabjoint_tilted_t_single=run_tilted_t/joint.pt --device cuda --tasks 64 --out run_tilted_t/eval_joint
+== synthetic exit 0 after 18.9 min
+== snapshots: evaluate_real.py --model=tabjoint_tilted_t_60min=run_tilted_t/joint_60min.pt --model=tabjoint_tilted_t_180min=run_tilted_t/joint_180min.pt --device cuda --cache openml_cache --chunk 16 --held-out 64 --tasks 16 --out run_tilted_t/eval_snapshots
+== snapshots exit 0 after 12.2 min
+6}}
+wave_energy/4/64 {"copula": {"joint": -1.3406554603478145, "given": -1.3273646233010234, "single": -1.2725294766252535}, "tabjoint_tilted_t_60min": {"joint": -1.2035303200985041, "given": -1.200378320310464, "single": -1.1506141140101842}, "tabjoint_tilted_t_180min": {"joint": -1.2044868112000373, "given": -1.2005241805596407, "single": -1.1482245386554293}}
+wave_energy/4/128 {"copula": {"joint": -1.3073953037739288, "given": -1.2968975040425166, "single": -1.2635932681010362}, "tabjoint_tilted_t_60min": {"joint": -1.1593373413198016, "given": -1.1417152655149436, "single": -1.1019738722321089}, "tabjoint_tilted_t_180min": {"joint": -1.159579619183237, "given": -1.1408434432769752, "single": -1.103059603898644}}
+wave_energy/4/256 {"copula": {"joint": -1.2675217090172037, "given": -1.2308158230225126, "single": -1.2675058924877853}, "tabjoint_tilted_t_60min": {"joint": -1.111678365528662, "given": -1.0816072919684632, "single": -1.1030932091545858}, "tabjoint_tilted_t_180min": {"joint": -1.106653130349316, "given": -1.0716711733536033, "single": -1.0881401681710579}}
+wave_energy/8/32 {"copula": {"joint": -1.37338724474982, "given": -1.3550018765691245, "single": -1.2966159872411682}, "tabjoint_tilted_t_60min": {"joint": -1.2887204795882743, "given": -1.248976744202572, "single": -1.1770512128664947}, "tabjoint_tilted_t_180min": {"joint": -1.2909629343815787, "given": -1.2512273191974044, "single": -1.1802831666960216}}
+wave_energy/8/64 {"copula": {"joint": -1.3239482466871295, "given": -1.3027289038002527, "single": -1.2980568292076964}, "tabjoint_tilted_t_60min": {"joint": -1.193520975431507, "given": -1.1749424136218263, "single": -1.165497409217773}, "tabjoint_tilted_t_180min": {"joint": -1.1947100506090425, "given": -1.176433989589347, "single": -1.16622735936266}}
+wave_energy/8/128 {"copula": {"joint": -1.270715928917964, "given": -1.2252470400183544, "single": -1.2249346970897945}, "tabjoint_tilted_t_60min": {"joint": -1.1211614633942202, "given": -1.0728470380201909, "single": -1.0804104119383093}, "tabjoint_tilted_t_180min": {"joint": -1.1218839435559564, "given": -1.0731835083354238, "single": -1.0911728380091783}}
+wave_energy/8/256 {"copula": {"joint": -1.2465956786077612, "given": -1.2062985248784284, "single": -1.1901166680269155}, "tabjoint_tilted_t_60min": {"joint": -1.0786797731560267, "given": -1.0309894078604787, "single": -1.0197958679650307}, "tabjoint_tilted_t_180min": {"joint": -1.071856145955428, "given": -1.0198832969840526, "single": -1.005251739059049}}
+white_wine/4/32 {"copula": {"joint": -1.1809211569890072, "given": -1.02513355605885, "single": -1.1003300127589621}, "tabjoint_tilted_t_60min": {"joint": -1.12318951402418, "given": -0.9706277768116885, "single": -1.0601271545767434}, "tabjoint_tilted_t_180min": {"joint": -1.1076023342356587, "given": -0.9486130594730818, "single": -1.048614747242222}}
+white_wine/4/64 {"copula": {"joint": -1.080300155276459, "given": -0.8884731592372327, "single": -0.7898312342422068}, "tabjoint_tilted_t_60min": {"joint": -1.0143050138606289, "given": -0.835904471655996, "single": -0.7262755449277254}, "tabjoint_tilted_t_180min": {"joint": -1.0112540341681397, "given": -0.8303291363818559, "single": -0.7184025911495926}}
+white_wine/4/128 {"copula": {"joint": -1.0581540441455672, "given": -0.8648529382392756, "single": -0.8883829843904472}, "tabjoint_tilted_t_60min": {"joint": -0.9764933645102463, "given": -0.7886909002707594, "single": -0.7881865311216729}, "tabjoint_tilted_t_180min": {"joint": -0.9757616447526829, "given": -0.7848786027129682, "single": -0.7843218234636056}}
+white_wine/4/256 {"copula": {"joint": -1.0389236701675408, "given": -0.9281701206404449, "single": -0.8249386911508463}, "tabjoint_tilted_t_60min": {"joint": -0.9588977854120828, "given": -0.8259274318412233, "single": -0.6820784810273871}, "tabjoint_tilted_t_180min": {"joint": -0.9597136313715036, "given": -0.8265617356233586, "single": -0.6880301375216766}}
+== snapshots exit 0 after 12.2 min
+
+/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\|'
+  cells[i][c] = re.sub('\\\\\|', '|', cell)
+/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\_'
+  text = re.sub(r'_', '\_', text) # Escape underscores in display text
+[NbConvertApp] Converting notebook __script__.ipynb to html
+[NbConvertApp] Writing 308159 bytes to __results__.html
