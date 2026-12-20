@@ -1,0 +1,44 @@
+{
+  "model": {
+    "max_vars": 5,
+    "d_model": 128,
+    "layers": 4,
+    "heads": 4,
+    "ff": 512,
+    "bins": 100
+  },
+  "train": {
+    "steps": 250000,
+    "batch": 32,
+    "lr": 0.0003,
+    "warmup": 1000,
+    "weight_decay": 0.01,
+    "clip": 1.0,
+    "seed": 0,
+    "prior": "brief",
+    "log_every": 500,
+    "validate_every": 5000,
+    "checkpoint_every": 2000,
+    "minutes": 640.0
+  },
+  "prior": {
+    "min_vars": 3,
+    "max_vars": 5,
+    "edge_prob": 0.5,
+    "weight_low": 0.5,
+    "weight_high": 2.0,
+    "noise_low": 0.1,
+    "noise_high": 1.0,
+    "confounded_prob": 0.3,
+    "weight_dist": "uniform",
+    "noise_dist": "uniform",
+    "value_spread": 3.0,
+    "max_context": 200,
+    "min_observational": 16,
+    "max_mask": 0.3,
+    "queries": 32,
+    "samples": 1,
+    "mechanism": "linear"
+  },
+  "commit": "719214098f3be001e446b3300ac6119eec482ba1"
+}

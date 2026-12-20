@@ -1,0 +1,243 @@
+{"step": 500, "loss": 1.6572, "minutes": 3.0}
+{"step": 1000, "loss": 1.6323, "minutes": 5.88}
+{"step": 1500, "loss": 1.574, "minutes": 8.82}
+{"step": 2000, "loss": 1.5268, "minutes": 11.84}
+{"step": 2500, "loss": 1.5088, "minutes": 14.87}
+{"step": 3000, "loss": 1.5031, "minutes": 17.78}
+{"step": 3500, "loss": 1.4898, "minutes": 20.79}
+{"step": 4000, "loss": 1.4851, "minutes": 23.73}
+{"step": 4500, "loss": 1.475, "minutes": 26.74}
+{"step": 5000, "loss": 1.4685, "minutes": 29.77}
+{"step": 5000, "minutes": 29.77, "validation": {"observational/32": {"nll": 1.5635, "excess_unconfounded": 0.2594, "excess_confounded": 0.3475}, "mixed/32": {"nll": 1.572, "excess_unconfounded": 0.2504, "excess_confounded": 0.29}, "observational/64": {"nll": 1.5548, "excess_unconfounded": 0.2203, "excess_confounded": 0.2954}, "mixed/64": {"nll": 1.4688, "excess_unconfounded": 0.1469, "excess_confounded": 0.1961}, "observational/128": {"nll": 1.5259, "excess_unconfounded": 0.2238, "excess_confounded": 0.2821}, "mixed/128": {"nll": 1.4006, "excess_unconfounded": 0.1142, "excess_confounded": 0.1271}, "observational/200": {"nll": 1.5088, "excess_unconfounded": 0.1941, "excess_confounded": 0.3009}, "mixed/200": {"nll": 1.3878, "excess_unconfounded": 0.0904, "excess_confounded": 0.1446}}}
+{"step": 5500, "loss": 1.4655, "minutes": 32.77}
+{"step": 6000, "loss": 1.4658, "minutes": 35.61}
+{"step": 6500, "loss": 1.4572, "minutes": 38.49}
+{"step": 7000, "loss": 1.4521, "minutes": 41.38}
+{"step": 7500, "loss": 1.4536, "minutes": 44.27}
+{"step": 8000, "loss": 1.4511, "minutes": 47.19}
+{"step": 8500, "loss": 1.4467, "minutes": 50.1}
+{"step": 9000, "loss": 1.442, "minutes": 53.0}
+{"step": 9500, "loss": 1.4394, "minutes": 55.99}
+{"step": 10000, "loss": 1.4471, "minutes": 58.95}
+{"step": 10000, "minutes": 58.95, "validation": {"observational/32": {"nll": 1.5536, "excess_unconfounded": 0.2494, "excess_confounded": 0.3379}, "mixed/32": {"nll": 1.5481, "excess_unconfounded": 0.2211, "excess_confounded": 0.2792}, "observational/64": {"nll": 1.5467, "excess_unconfounded": 0.2107, "excess_confounded": 0.2901}, "mixed/64": {"nll": 1.4452, "excess_unconfounded": 0.1246, "excess_confounded": 0.1698}, "observational/128": {"nll": 1.5172, "excess_unconfounded": 0.211, "excess_confounded": 0.2844}, "mixed/128": {"nll": 1.3822, "excess_unconfounded": 0.0935, "excess_confounded": 0.1134}, "observational/200": {"nll": 1.5048, "excess_unconfounded": 0.19, "excess_confounded": 0.297}, "mixed/200": {"nll": 1.3732, "excess_unconfounded": 0.0792, "excess_confounded": 0.1195}}}
+{"step": 10500, "loss": 1.4439, "minutes": 62.95}
+{"step": 11000, "loss": 1.4485, "minutes": 66.43}
+{"step": 11500, "loss": 1.4415, "minutes": 69.48}
+{"step": 12000, "loss": 1.4357, "minutes": 72.46}
+{"step": 12500, "loss": 1.4453, "minutes": 75.27}
+{"step": 13000, "loss": 1.4349, "minutes": 78.15}
+{"step": 13500, "loss": 1.4343, "minutes": 81.0}
+{"step": 14000, "loss": 1.4291, "minutes": 83.89}
+{"step": 14500, "loss": 1.4398, "minutes": 86.62}
+{"step": 15000, "loss": 1.4303, "minutes": 89.54}
+{"step": 15000, "minutes": 89.54, "validation": {"observational/32": {"nll": 1.5509, "excess_unconfounded": 0.2471, "excess_confounded": 0.334}, "mixed/32": {"nll": 1.5337, "excess_unconfounded": 0.2116, "excess_confounded": 0.2529}, "observational/64": {"nll": 1.5461, "excess_unconfounded": 0.2073, "excess_confounded": 0.2948}, "mixed/64": {"nll": 1.4344, "excess_unconfounded": 0.1149, "excess_confounded": 0.1571}, "observational/128": {"nll": 1.5127, "excess_unconfounded": 0.2077, "excess_confounded": 0.2767}, "mixed/128": {"nll": 1.3696, "excess_unconfounded": 0.0802, "excess_confounded": 0.1022}, "observational/200": {"nll": 1.5017, "excess_unconfounded": 0.1855, "excess_confounded": 0.2977}, "mixed/200": {"nll": 1.3628, "excess_unconfounded": 0.0692, "excess_confounded": 0.1077}}}
+{"step": 15500, "loss": 1.4312, "minutes": 92.6}
+{"step": 16000, "loss": 1.4335, "minutes": 95.5}
+{"step": 16500, "loss": 1.4301, "minutes": 98.36}
+{"step": 17000, "loss": 1.4357, "minutes": 101.15}
+{"step": 17500, "loss": 1.4274, "minutes": 104.06}
+{"step": 18000, "loss": 1.4313, "minutes": 106.89}
+{"step": 18500, "loss": 1.4267, "minutes": 109.82}
+{"step": 19000, "loss": 1.4233, "minutes": 112.71}
+{"step": 19500, "loss": 1.4287, "minutes": 115.55}
+{"step": 20000, "loss": 1.438, "minutes": 118.36}
+{"step": 20000, "minutes": 118.36, "validation": {"observational/32": {"nll": 1.5518, "excess_unconfounded": 0.247, "excess_confounded": 0.3381}, "mixed/32": {"nll": 1.5228, "excess_unconfounded": 0.2002, "excess_confounded": 0.2434}, "observational/64": {"nll": 1.5417, "excess_unconfounded": 0.2031, "excess_confounded": 0.2899}, "mixed/64": {"nll": 1.4231, "excess_unconfounded": 0.1041, "excess_confounded": 0.1444}, "observational/128": {"nll": 1.5117, "excess_unconfounded": 0.2067, "excess_confounded": 0.2756}, "mixed/128": {"nll": 1.3658, "excess_unconfounded": 0.0756, "excess_confounded": 0.0999}, "observational/200": {"nll": 1.5011, "excess_unconfounded": 0.1839, "excess_confounded": 0.2996}, "mixed/200": {"nll": 1.3586, "excess_unconfounded": 0.0648, "excess_confounded": 0.1043}}}
+{"step": 20500, "loss": 1.4272, "minutes": 121.87}
+{"step": 21000, "loss": 1.4262, "minutes": 125.18}
+{"step": 21500, "loss": 1.4273, "minutes": 128.04}
+{"step": 22000, "loss": 1.4248, "minutes": 130.95}
+{"step": 22500, "loss": 1.42, "minutes": 133.86}
+{"step": 23000, "loss": 1.4181, "minutes": 136.77}
+{"step": 23500, "loss": 1.4255, "minutes": 139.68}
+{"step": 24000, "loss": 1.4244, "minutes": 142.64}
+{"step": 24500, "loss": 1.4194, "minutes": 145.51}
+{"step": 25000, "loss": 1.4211, "minutes": 148.36}
+{"step": 25000, "minutes": 148.36, "validation": {"observational/32": {"nll": 1.544, "excess_unconfounded": 0.2416, "excess_confounded": 0.3235}, "mixed/32": {"nll": 1.5129, "excess_unconfounded": 0.1893, "excess_confounded": 0.2357}, "observational/64": {"nll": 1.5389, "excess_unconfounded": 0.2023, "excess_confounded": 0.2836}, "mixed/64": {"nll": 1.4192, "excess_unconfounded": 0.0967, "excess_confounded": 0.1475}, "observational/128": {"nll": 1.5086, "excess_unconfounded": 0.2034, "excess_confounded": 0.2733}, "mixed/128": {"nll": 1.3598, "excess_unconfounded": 0.0715, "excess_confounded": 0.0902}, "observational/200": {"nll": 1.4957, "excess_unconfounded": 0.1819, "excess_confounded": 0.2854}, "mixed/200": {"nll": 1.351, "excess_unconfounded": 0.0582, "excess_confounded": 0.0935}}}
+{"step": 25500, "loss": 1.4214, "minutes": 151.29}
+{"step": 26000, "loss": 1.4203, "minutes": 154.14}
+{"step": 26500, "loss": 1.4203, "minutes": 156.9}
+{"step": 27000, "loss": 1.4237, "minutes": 159.73}
+{"step": 27500, "loss": 1.4147, "minutes": 162.59}
+{"step": 28000, "loss": 1.4151, "minutes": 165.47}
+{"step": 28500, "loss": 1.419, "minutes": 168.3}
+{"step": 29000, "loss": 1.4163, "minutes": 171.19}
+{"step": 29500, "loss": 1.4165, "minutes": 173.98}
+{"step": 30000, "loss": 1.4193, "minutes": 176.77}
+{"step": 30000, "minutes": 176.77, "validation": {"observational/32": {"nll": 1.545, "excess_unconfounded": 0.2408, "excess_confounded": 0.3291}, "mixed/32": {"nll": 1.5056, "excess_unconfounded": 0.1811, "excess_confounded": 0.2304}, "observational/64": {"nll": 1.5375, "excess_unconfounded": 0.198, "excess_confounded": 0.2877}, "mixed/64": {"nll": 1.411, "excess_unconfounded": 0.0885, "excess_confounded": 0.1395}, "observational/128": {"nll": 1.5079, "excess_unconfounded": 0.2011, "excess_confounded": 0.2766}, "mixed/128": {"nll": 1.3566, "excess_unconfounded": 0.0678, "excess_confounded": 0.0881}, "observational/200": {"nll": 1.4956, "excess_unconfounded": 0.1792, "excess_confounded": 0.292}, "mixed/200": {"nll": 1.3466, "excess_unconfounded": 0.0537, "excess_confounded": 0.0895}}}
+{"step": 30500, "loss": 1.414, "minutes": 179.76}
+{"step": 31000, "loss": 1.419, "minutes": 182.53}
+{"step": 31500, "loss": 1.4179, "minutes": 185.36}
+{"step": 32000, "loss": 1.4158, "minutes": 188.15}
+{"step": 32500, "loss": 1.4177, "minutes": 190.95}
+{"step": 33000, "loss": 1.4078, "minutes": 193.83}
+{"step": 33500, "loss": 1.4145, "minutes": 196.65}
+{"step": 34000, "loss": 1.4195, "minutes": 199.47}
+{"step": 34500, "loss": 1.4129, "minutes": 202.3}
+{"step": 35000, "loss": 1.4123, "minutes": 205.19}
+{"step": 35000, "minutes": 205.19, "validation": {"observational/32": {"nll": 1.5427, "excess_unconfounded": 0.2393, "excess_confounded": 0.3247}, "mixed/32": {"nll": 1.5018, "excess_unconfounded": 0.1805, "excess_confounded": 0.219}, "observational/64": {"nll": 1.5366, "excess_unconfounded": 0.1996, "excess_confounded": 0.2819}, "mixed/64": {"nll": 1.4108, "excess_unconfounded": 0.0894, "excess_confounded": 0.1372}, "observational/128": {"nll": 1.5073, "excess_unconfounded": 0.2009, "excess_confounded": 0.2752}, "mixed/128": {"nll": 1.354, "excess_unconfounded": 0.0666, "excess_confounded": 0.0826}, "observational/200": {"nll": 1.4915, "excess_unconfounded": 0.1758, "excess_confounded": 0.2862}, "mixed/200": {"nll": 1.3442, "excess_unconfounded": 0.0512, "excess_confounded": 0.0873}}}
+{"step": 35500, "loss": 1.4212, "minutes": 208.13}
+{"step": 36000, "loss": 1.4123, "minutes": 210.99}
+{"step": 36500, "loss": 1.4109, "minutes": 213.82}
+{"step": 37000, "loss": 1.4156, "minutes": 216.58}
+{"step": 37500, "loss": 1.4166, "minutes": 219.37}
+{"step": 38000, "loss": 1.4099, "minutes": 222.14}
+{"step": 38500, "loss": 1.4093, "minutes": 224.95}
+{"step": 39000, "loss": 1.4132, "minutes": 227.72}
+{"step": 39500, "loss": 1.4164, "minutes": 230.52}
+{"step": 40000, "loss": 1.412, "minutes": 233.38}
+{"step": 40000, "minutes": 233.38, "validation": {"observational/32": {"nll": 1.543, "excess_unconfounded": 0.242, "excess_confounded": 0.3183}, "mixed/32": {"nll": 1.4988, "excess_unconfounded": 0.1749, "excess_confounded": 0.2225}, "observational/64": {"nll": 1.5363, "excess_unconfounded": 0.2012, "excess_confounded": 0.2779}, "mixed/64": {"nll": 1.4117, "excess_unconfounded": 0.091, "excess_confounded": 0.1366}, "observational/128": {"nll": 1.5056, "excess_unconfounded": 0.2019, "excess_confounded": 0.2661}, "mixed/128": {"nll": 1.3517, "excess_unconfounded": 0.0635, "excess_confounded": 0.0818}, "observational/200": {"nll": 1.4929, "excess_unconfounded": 0.1803, "excess_confounded": 0.2797}, "mixed/200": {"nll": 1.3471, "excess_unconfounded": 0.0546, "excess_confounded": 0.0887}}}
+{"step": 40500, "loss": 1.4071, "minutes": 236.39}
+{"step": 41000, "loss": 1.4107, "minutes": 239.19}
+{"step": 41500, "loss": 1.4116, "minutes": 241.99}
+{"step": 42000, "loss": 1.4085, "minutes": 244.82}
+{"step": 42500, "loss": 1.412, "minutes": 247.68}
+{"step": 43000, "loss": 1.4109, "minutes": 250.49}
+{"step": 43500, "loss": 1.4113, "minutes": 253.37}
+{"step": 44000, "loss": 1.4103, "minutes": 256.18}
+{"step": 44500, "loss": 1.4108, "minutes": 259.09}
+{"step": 45000, "loss": 1.4103, "minutes": 261.94}
+{"step": 45000, "minutes": 261.94, "validation": {"observational/32": {"nll": 1.5418, "excess_unconfounded": 0.2391, "excess_confounded": 0.3217}, "mixed/32": {"nll": 1.4959, "excess_unconfounded": 0.1748, "excess_confounded": 0.2123}, "observational/64": {"nll": 1.5343, "excess_unconfounded": 0.1964, "excess_confounded": 0.2812}, "mixed/64": {"nll": 1.4074, "excess_unconfounded": 0.0858, "excess_confounded": 0.134}, "observational/128": {"nll": 1.5026, "excess_unconfounded": 0.1969, "excess_confounded": 0.2684}, "mixed/128": {"nll": 1.3518, "excess_unconfounded": 0.0629, "excess_confounded": 0.0833}, "observational/200": {"nll": 1.4893, "excess_unconfounded": 0.1745, "excess_confounded": 0.2817}, "mixed/200": {"nll": 1.3412, "excess_unconfounded": 0.0485, "excess_confounded": 0.0834}}}
+{"step": 45500, "loss": 1.408, "minutes": 264.91}
+{"step": 46000, "loss": 1.4094, "minutes": 267.66}
+{"step": 46500, "loss": 1.4087, "minutes": 270.46}
+{"step": 47000, "loss": 1.4051, "minutes": 273.31}
+{"step": 47500, "loss": 1.4122, "minutes": 276.04}
+{"step": 48000, "loss": 1.4019, "minutes": 278.93}
+{"step": 48500, "loss": 1.4059, "minutes": 281.78}
+{"step": 49000, "loss": 1.4066, "minutes": 284.62}
+{"step": 49500, "loss": 1.4111, "minutes": 287.42}
+{"step": 50000, "loss": 1.4048, "minutes": 290.2}
+{"step": 50000, "minutes": 290.2, "validation": {"observational/32": {"nll": 1.5427, "excess_unconfounded": 0.2384, "excess_confounded": 0.3272}, "mixed/32": {"nll": 1.4918, "excess_unconfounded": 0.1669, "excess_confounded": 0.218}, "observational/64": {"nll": 1.5329, "excess_unconfounded": 0.1933, "excess_confounded": 0.2831}, "mixed/64": {"nll": 1.4038, "excess_unconfounded": 0.0794, "excess_confounded": 0.1358}, "observational/128": {"nll": 1.5047, "excess_unconfounded": 0.1973, "excess_confounded": 0.2754}, "mixed/128": {"nll": 1.3487, "excess_unconfounded": 0.0612, "excess_confounded": 0.0773}, "observational/200": {"nll": 1.4902, "excess_unconfounded": 0.175, "excess_confounded": 0.2835}, "mixed/200": {"nll": 1.3405, "excess_unconfounded": 0.0475, "excess_confounded": 0.0838}}}
+{"step": 50500, "loss": 1.4017, "minutes": 293.27}
+{"step": 51000, "loss": 1.4038, "minutes": 296.07}
+{"step": 51500, "loss": 1.4053, "minutes": 298.94}
+{"step": 52000, "loss": 1.4073, "minutes": 301.8}
+{"step": 52500, "loss": 1.4094, "minutes": 304.57}
+{"step": 53000, "loss": 1.4112, "minutes": 307.31}
+{"step": 53500, "loss": 1.4091, "minutes": 310.08}
+{"step": 54000, "loss": 1.4083, "minutes": 312.8}
+{"step": 54500, "loss": 1.4071, "minutes": 315.65}
+{"step": 55000, "loss": 1.4124, "minutes": 318.4}
+{"step": 55000, "minutes": 318.4, "validation": {"observational/32": {"nll": 1.5412, "excess_unconfounded": 0.2356, "excess_confounded": 0.3295}, "mixed/32": {"nll": 1.4895, "excess_unconfounded": 0.1677, "excess_confounded": 0.208}, "observational/64": {"nll": 1.5324, "excess_unconfounded": 0.1919, "excess_confounded": 0.2844}, "mixed/64": {"nll": 1.4048, "excess_unconfounded": 0.0843, "excess_confounded": 0.1293}, "observational/128": {"nll": 1.5051, "excess_unconfounded": 0.1963, "excess_confounded": 0.2792}, "mixed/128": {"nll": 1.3477, "excess_unconfounded": 0.0598, "excess_confounded": 0.0772}, "observational/200": {"nll": 1.4883, "excess_unconfounded": 0.1718, "excess_confounded": 0.285}, "mixed/200": {"nll": 1.3416, "excess_unconfounded": 0.0494, "excess_confounded": 0.0822}}}
+{"step": 55500, "loss": 1.4034, "minutes": 321.38}
+{"step": 56000, "loss": 1.4056, "minutes": 324.15}
+{"step": 56500, "loss": 1.4052, "minutes": 326.96}
+{"step": 57000, "loss": 1.4049, "minutes": 329.79}
+{"step": 57500, "loss": 1.4025, "minutes": 332.68}
+{"step": 58000, "loss": 1.4086, "minutes": 335.47}
+{"step": 58500, "loss": 1.4012, "minutes": 338.36}
+{"step": 59000, "loss": 1.4076, "minutes": 341.22}
+{"step": 59500, "loss": 1.4007, "minutes": 344.05}
+{"step": 60000, "loss": 1.4089, "minutes": 346.79}
+{"step": 60000, "minutes": 346.79, "validation": {"observational/32": {"nll": 1.5436, "excess_unconfounded": 0.2389, "excess_confounded": 0.3297}, "mixed/32": {"nll": 1.4887, "excess_unconfounded": 0.1667, "excess_confounded": 0.2075}, "observational/64": {"nll": 1.5346, "excess_unconfounded": 0.1974, "excess_confounded": 0.2803}, "mixed/64": {"nll": 1.4046, "excess_unconfounded": 0.0843, "excess_confounded": 0.1288}, "observational/128": {"nll": 1.5041, "excess_unconfounded": 0.1965, "excess_confounded": 0.2752}, "mixed/128": {"nll": 1.3446, "excess_unconfounded": 0.0569, "excess_confounded": 0.0738}, "observational/200": {"nll": 1.4901, "excess_unconfounded": 0.1741, "excess_confounded": 0.2854}, "mixed/200": {"nll": 1.3366, "excess_unconfounded": 0.0447, "excess_confounded": 0.0767}}}
+{"step": 60500, "loss": 1.4082, "minutes": 349.77}
+{"step": 61000, "loss": 1.4051, "minutes": 352.6}
+{"step": 61500, "loss": 1.4099, "minutes": 355.42}
+{"step": 62000, "loss": 1.4027, "minutes": 358.32}
+{"step": 62500, "loss": 1.4017, "minutes": 361.17}
+{"step": 63000, "loss": 1.4042, "minutes": 363.96}
+{"step": 63500, "loss": 1.4061, "minutes": 366.77}
+{"step": 64000, "loss": 1.4053, "minutes": 369.57}
+{"step": 64500, "loss": 1.409, "minutes": 372.42}
+{"step": 65000, "loss": 1.4002, "minutes": 375.35}
+{"step": 65000, "minutes": 375.35, "validation": {"observational/32": {"nll": 1.5392, "excess_unconfounded": 0.2356, "excess_confounded": 0.3219}, "mixed/32": {"nll": 1.4845, "excess_unconfounded": 0.1634, "excess_confounded": 0.2011}, "observational/64": {"nll": 1.531, "excess_unconfounded": 0.1928, "excess_confounded": 0.2788}, "mixed/64": {"nll": 1.4021, "excess_unconfounded": 0.0801, "excess_confounded": 0.1296}, "observational/128": {"nll": 1.5018, "excess_unconfounded": 0.1947, "excess_confounded": 0.2715}, "mixed/128": {"nll": 1.3472, "excess_unconfounded": 0.0593, "excess_confounded": 0.0766}, "observational/200": {"nll": 1.49, "excess_unconfounded": 0.1752, "excess_confounded": 0.2821}, "mixed/200": {"nll": 1.339, "excess_unconfounded": 0.0464, "excess_confounded": 0.0807}}}
+{"step": 65500, "loss": 1.4058, "minutes": 378.3}
+{"step": 66000, "loss": 1.4017, "minutes": 381.13}
+{"step": 66500, "loss": 1.4028, "minutes": 383.95}
+{"step": 67000, "loss": 1.4042, "minutes": 386.78}
+{"step": 67500, "loss": 1.4025, "minutes": 389.6}
+{"step": 68000, "loss": 1.402, "minutes": 392.48}
+{"step": 68500, "loss": 1.4019, "minutes": 395.34}
+{"step": 69000, "loss": 1.4024, "minutes": 398.16}
+{"step": 69500, "loss": 1.3984, "minutes": 400.99}
+{"step": 70000, "loss": 1.401, "minutes": 403.87}
+{"step": 70000, "minutes": 403.87, "validation": {"observational/32": {"nll": 1.5401, "excess_unconfounded": 0.2369, "excess_confounded": 0.3217}, "mixed/32": {"nll": 1.4814, "excess_unconfounded": 0.1612, "excess_confounded": 0.196}, "observational/64": {"nll": 1.5312, "excess_unconfounded": 0.1918, "excess_confounded": 0.2811}, "mixed/64": {"nll": 1.3989, "excess_unconfounded": 0.0805, "excess_confounded": 0.1194}, "observational/128": {"nll": 1.5013, "excess_unconfounded": 0.194, "excess_confounded": 0.2718}, "mixed/128": {"nll": 1.3444, "excess_unconfounded": 0.056, "excess_confounded": 0.075}, "observational/200": {"nll": 1.4876, "excess_unconfounded": 0.1726, "excess_confounded": 0.2807}, "mixed/200": {"nll": 1.3378, "excess_unconfounded": 0.0458, "excess_confounded": 0.0782}}}
+{"step": 70500, "loss": 1.4011, "minutes": 406.8}
+{"step": 71000, "loss": 1.4047, "minutes": 409.53}
+{"step": 71500, "loss": 1.4002, "minutes": 412.41}
+{"step": 72000, "loss": 1.3993, "minutes": 415.34}
+{"step": 72500, "loss": 1.4075, "minutes": 418.12}
+{"step": 73000, "loss": 1.4045, "minutes": 421.02}
+{"step": 73500, "loss": 1.4041, "minutes": 423.88}
+{"step": 74000, "loss": 1.4035, "minutes": 426.78}
+{"step": 74500, "loss": 1.3998, "minutes": 429.67}
+{"step": 75000, "loss": 1.3976, "minutes": 432.68}
+{"step": 75000, "minutes": 432.68, "validation": {"observational/32": {"nll": 1.5398, "excess_unconfounded": 0.2369, "excess_confounded": 0.3203}, "mixed/32": {"nll": 1.4834, "excess_unconfounded": 0.1593, "excess_confounded": 0.2074}, "observational/64": {"nll": 1.531, "excess_unconfounded": 0.1935, "excess_confounded": 0.2773}, "mixed/64": {"nll": 1.4005, "excess_unconfounded": 0.0792, "excess_confounded": 0.1266}, "observational/128": {"nll": 1.5013, "excess_unconfounded": 0.1945, "excess_confounded": 0.2702}, "mixed/128": {"nll": 1.344, "excess_unconfounded": 0.0564, "excess_confounded": 0.0729}, "observational/200": {"nll": 1.4873, "excess_unconfounded": 0.1727, "excess_confounded": 0.279}, "mixed/200": {"nll": 1.3345, "excess_unconfounded": 0.0418, "excess_confounded": 0.0768}}}
+{"step": 75500, "loss": 1.3999, "minutes": 435.84}
+{"step": 76000, "loss": 1.4011, "minutes": 438.79}
+{"step": 76500, "loss": 1.4047, "minutes": 441.66}
+{"step": 77000, "loss": 1.4001, "minutes": 444.62}
+{"step": 77500, "loss": 1.4035, "minutes": 447.51}
+{"step": 78000, "loss": 1.3986, "minutes": 450.44}
+{"step": 78500, "loss": 1.4008, "minutes": 453.33}
+{"step": 79000, "loss": 1.4003, "minutes": 456.25}
+{"step": 79500, "loss": 1.4002, "minutes": 459.11}
+{"step": 80000, "loss": 1.4031, "minutes": 461.96}
+{"step": 80000, "minutes": 461.96, "validation": {"observational/32": {"nll": 1.5401, "excess_unconfounded": 0.2357, "excess_confounded": 0.3251}, "mixed/32": {"nll": 1.4811, "excess_unconfounded": 0.1587, "excess_confounded": 0.201}, "observational/64": {"nll": 1.5306, "excess_unconfounded": 0.1909, "excess_confounded": 0.281}, "mixed/64": {"nll": 1.3993, "excess_unconfounded": 0.0778, "excess_confounded": 0.1257}, "observational/128": {"nll": 1.5003, "excess_unconfounded": 0.1933, "excess_confounded": 0.2698}, "mixed/128": {"nll": 1.3422, "excess_unconfounded": 0.0538, "excess_confounded": 0.0726}, "observational/200": {"nll": 1.4877, "excess_unconfounded": 0.172, "excess_confounded": 0.2821}, "mixed/200": {"nll": 1.3352, "excess_unconfounded": 0.0428, "excess_confounded": 0.0767}}}
+{"step": 80500, "loss": 1.3954, "minutes": 465.15}
+{"step": 81000, "loss": 1.3981, "minutes": 468.19}
+{"step": 81500, "loss": 1.3972, "minutes": 471.11}
+{"step": 82000, "loss": 1.3985, "minutes": 474.06}
+{"step": 82500, "loss": 1.3958, "minutes": 477.0}
+{"step": 83000, "loss": 1.4018, "minutes": 479.91}
+{"step": 83500, "loss": 1.3973, "minutes": 483.26}
+{"step": 84000, "loss": 1.4, "minutes": 486.34}
+{"step": 84500, "loss": 1.3934, "minutes": 489.37}
+{"step": 85000, "loss": 1.4019, "minutes": 492.27}
+{"step": 85000, "minutes": 492.27, "validation": {"observational/32": {"nll": 1.5386, "excess_unconfounded": 0.2356, "excess_confounded": 0.3195}, "mixed/32": {"nll": 1.4769, "excess_unconfounded": 0.1568, "excess_confounded": 0.1913}, "observational/64": {"nll": 1.5293, "excess_unconfounded": 0.1914, "excess_confounded": 0.2763}, "mixed/64": {"nll": 1.3998, "excess_unconfounded": 0.0793, "excess_confounded": 0.1243}, "observational/128": {"nll": 1.5015, "excess_unconfounded": 0.1949, "excess_confounded": 0.27}, "mixed/128": {"nll": 1.3434, "excess_unconfounded": 0.0566, "excess_confounded": 0.0707}, "observational/200": {"nll": 1.4879, "excess_unconfounded": 0.1734, "excess_confounded": 0.2794}, "mixed/200": {"nll": 1.335, "excess_unconfounded": 0.0438, "excess_confounded": 0.0728}}}
+{"step": 85500, "loss": 1.4033, "minutes": 495.31}
+{"step": 86000, "loss": 1.3961, "minutes": 498.33}
+{"step": 86500, "loss": 1.4035, "minutes": 501.44}
+{"step": 87000, "loss": 1.3957, "minutes": 504.39}
+{"step": 87500, "loss": 1.4017, "minutes": 507.19}
+{"step": 88000, "loss": 1.3971, "minutes": 510.09}
+{"step": 88500, "loss": 1.3988, "minutes": 512.94}
+{"step": 89000, "loss": 1.3931, "minutes": 515.93}
+{"step": 89500, "loss": 1.4048, "minutes": 518.68}
+{"step": 90000, "loss": 1.398, "minutes": 521.54}
+{"step": 90000, "minutes": 521.54, "validation": {"observational/32": {"nll": 1.5392, "excess_unconfounded": 0.235, "excess_confounded": 0.3237}, "mixed/32": {"nll": 1.4771, "excess_unconfounded": 0.1545, "excess_confounded": 0.1974}, "observational/64": {"nll": 1.5294, "excess_unconfounded": 0.1879, "excess_confounded": 0.2832}, "mixed/64": {"nll": 1.3989, "excess_unconfounded": 0.0768, "excess_confounded": 0.1264}, "observational/128": {"nll": 1.5002, "excess_unconfounded": 0.1919, "excess_confounded": 0.2731}, "mixed/128": {"nll": 1.3424, "excess_unconfounded": 0.0546, "excess_confounded": 0.0719}, "observational/200": {"nll": 1.4879, "excess_unconfounded": 0.1719, "excess_confounded": 0.2833}, "mixed/200": {"nll": 1.3336, "excess_unconfounded": 0.0421, "excess_confounded": 0.0722}}}
+{"step": 90500, "loss": 1.4028, "minutes": 524.52}
+{"step": 91000, "loss": 1.3983, "minutes": 527.38}
+{"step": 91500, "loss": 1.3943, "minutes": 530.23}
+{"step": 92000, "loss": 1.3995, "minutes": 533.11}
+{"step": 92500, "loss": 1.4012, "minutes": 535.91}
+{"step": 93000, "loss": 1.3996, "minutes": 538.8}
+{"step": 93500, "loss": 1.3919, "minutes": 541.94}
+{"step": 94000, "loss": 1.3954, "minutes": 544.87}
+{"step": 94500, "loss": 1.3934, "minutes": 547.81}
+{"step": 95000, "loss": 1.3957, "minutes": 550.73}
+{"step": 95000, "minutes": 550.73, "validation": {"observational/32": {"nll": 1.5363, "excess_unconfounded": 0.2337, "excess_confounded": 0.3162}, "mixed/32": {"nll": 1.4752, "excess_unconfounded": 0.153, "excess_confounded": 0.1946}, "observational/64": {"nll": 1.5294, "excess_unconfounded": 0.1923, "excess_confounded": 0.2748}, "mixed/64": {"nll": 1.3953, "excess_unconfounded": 0.0738, "excess_confounded": 0.1215}, "observational/128": {"nll": 1.4981, "excess_unconfounded": 0.1932, "excess_confounded": 0.2616}, "mixed/128": {"nll": 1.3388, "excess_unconfounded": 0.0509, "excess_confounded": 0.0682}, "observational/200": {"nll": 1.4859, "excess_unconfounded": 0.173, "excess_confounded": 0.2733}, "mixed/200": {"nll": 1.3335, "excess_unconfounded": 0.0419, "excess_confounded": 0.0723}}}
+{"step": 95500, "loss": 1.3994, "minutes": 553.86}
+{"step": 96000, "loss": 1.3947, "minutes": 556.82}
+{"step": 96500, "loss": 1.3941, "minutes": 559.79}
+{"step": 97000, "loss": 1.4025, "minutes": 562.64}
+{"step": 97500, "loss": 1.3977, "minutes": 565.56}
+{"step": 98000, "loss": 1.3927, "minutes": 568.56}
+{"step": 98500, "loss": 1.3996, "minutes": 571.46}
+{"step": 99000, "loss": 1.3981, "minutes": 574.39}
+{"step": 99500, "loss": 1.395, "minutes": 577.31}
+{"step": 100000, "loss": 1.3974, "minutes": 580.17}
+{"step": 100000, "minutes": 580.17, "validation": {"observational/32": {"nll": 1.5356, "excess_unconfounded": 0.2319, "excess_confounded": 0.3185}, "mixed/32": {"nll": 1.4773, "excess_unconfounded": 0.1542, "excess_confounded": 0.1989}, "observational/64": {"nll": 1.5288, "excess_unconfounded": 0.1894, "excess_confounded": 0.2786}, "mixed/64": {"nll": 1.3966, "excess_unconfounded": 0.0754, "excess_confounded": 0.1225}, "observational/128": {"nll": 1.4974, "excess_unconfounded": 0.1903, "excess_confounded": 0.267}, "mixed/128": {"nll": 1.3391, "excess_unconfounded": 0.0523, "excess_confounded": 0.0664}, "observational/200": {"nll": 1.4859, "excess_unconfounded": 0.1719, "excess_confounded": 0.2763}, "mixed/200": {"nll": 1.3324, "excess_unconfounded": 0.0411, "excess_confounded": 0.0702}}}
+{"step": 100500, "loss": 1.3939, "minutes": 583.23}
+{"step": 101000, "loss": 1.394, "minutes": 586.22}
+{"step": 101500, "loss": 1.3989, "minutes": 589.06}
+{"step": 102000, "loss": 1.398, "minutes": 591.92}
+{"step": 102500, "loss": 1.3979, "minutes": 594.79}
+{"step": 103000, "loss": 1.394, "minutes": 597.65}
+{"step": 103500, "loss": 1.3964, "minutes": 600.55}
+{"step": 104000, "loss": 1.3954, "minutes": 603.46}
+{"step": 104500, "loss": 1.3958, "minutes": 606.39}
+{"step": 105000, "loss": 1.3991, "minutes": 609.22}
+{"step": 105000, "minutes": 609.22, "validation": {"observational/32": {"nll": 1.5369, "excess_unconfounded": 0.2341, "excess_confounded": 0.3172}, "mixed/32": {"nll": 1.4757, "excess_unconfounded": 0.1544, "excess_confounded": 0.1928}, "observational/64": {"nll": 1.5301, "excess_unconfounded": 0.191, "excess_confounded": 0.2793}, "mixed/64": {"nll": 1.3973, "excess_unconfounded": 0.0754, "excess_confounded": 0.1246}, "observational/128": {"nll": 1.4989, "excess_unconfounded": 0.1912, "excess_confounded": 0.2705}, "mixed/128": {"nll": 1.3394, "excess_unconfounded": 0.0517, "excess_confounded": 0.0684}, "observational/200": {"nll": 1.4861, "excess_unconfounded": 0.1712, "excess_confounded": 0.2788}, "mixed/200": {"nll": 1.3312, "excess_unconfounded": 0.0405, "excess_confounded": 0.0674}}}
+{"step": 105500, "loss": 1.3995, "minutes": 612.1}
+{"step": 106000, "loss": 1.3989, "minutes": 614.98}
+{"step": 106500, "loss": 1.3923, "minutes": 618.1}
+{"step": 107000, "loss": 1.3959, "minutes": 621.08}
+{"step": 107500, "loss": 1.4001, "minutes": 623.88}
+{"step": 108000, "loss": 1.4007, "minutes": 626.66}
+{"step": 108500, "loss": 1.397, "minutes": 629.44}
+{"step": 109000, "loss": 1.3916, "minutes": 632.28}
+{"step": 109500, "loss": 1.3968, "minutes": 635.06}
+{"step": 110000, "loss": 1.3917, "minutes": 637.94}
+{"step": 110000, "minutes": 637.94, "validation": {"observational/32": {"nll": 1.5349, "excess_unconfounded": 0.2325, "excess_confounded": 0.3141}, "mixed/32": {"nll": 1.4746, "excess_unconfounded": 0.1531, "excess_confounded": 0.1923}, "observational/64": {"nll": 1.529, "excess_unconfounded": 0.1915, "excess_confounded": 0.2751}, "mixed/64": {"nll": 1.3951, "excess_unconfounded": 0.0746, "excess_confounded": 0.1195}, "observational/128": {"nll": 1.4985, "excess_unconfounded": 0.1926, "excess_confounded": 0.2649}, "mixed/128": {"nll": 1.338, "excess_unconfounded": 0.0504, "excess_confounded": 0.0668}, "observational/200": {"nll": 1.4833, "excess_unconfounded": 0.1705, "excess_confounded": 0.2705}, "mixed/200": {"nll": 1.3318, "excess_unconfounded": 0.0408, "excess_confounded": 0.0687}}}
+{"step": 110357, "minutes": 640.0, "validation": {"observational/32": {"nll": 1.5344, "excess_unconfounded": 0.2312, "excess_confounded": 0.3159}, "mixed/32": {"nll": 1.4753, "excess_unconfounded": 0.1555, "excess_confounded": 0.1887}, "observational/64": {"nll": 1.5262, "excess_unconfounded": 0.1884, "excess_confounded": 0.2729}, "mixed/64": {"nll": 1.3952, "excess_unconfounded": 0.074, "excess_confounded": 0.121}, "observational/128": {"nll": 1.4978, "excess_unconfounded": 0.1909, "excess_confounded": 0.2668}, "mixed/128": {"nll": 1.3394, "excess_unconfounded": 0.0518, "excess_confounded": 0.0682}, "observational/200": {"nll": 1.4836, "excess_unconfounded": 0.1691, "excess_confounded": 0.275}, "mixed/200": {"nll": 1.3334, "excess_unconfounded": 0.0415, "excess_confounded": 0.0732}}}

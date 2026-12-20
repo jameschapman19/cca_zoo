@@ -76,3 +76,51 @@ exist; the brief's per-cell inputs (value, intervention flag, observed flag) imp
 this only indirectly, through padding never being observed. A query row also has to
 say which variable is the target. Either add a target flag, or have the head output a
 distribution per slot and pick the target's.
+
+## Milestone 2: the PFN trains and approaches the oracle
+
+Two runs on Kaggle CPU (commit 7192140), one per prior, each 640 minutes:
+the brief's prior (110k steps) and the widened prior (121k steps), batch 32,
+d_model 128, 4 layers, 4 heads (the small end of the brief's range). Each run is
+validated every 5,000 steps on 256 fixed tasks per context type and size, drawn
+from its own prior, against the exact interventional density. Logs, configs and
+checkpoints are in `results/m2/{brief,widened}/`; the figure is
+`results/m2/excess.png` (`python -m experiments.m2_curves results/m2/brief
+results/m2/widened`).
+
+The model input carries the two flags milestone 1 asked for: a per-cell flag for
+whether the variable exists, and a target flag on query rows.
+
+NLL above the oracle at the end, nats (brief prior / widened prior):
+
+| Context | 32 rows | 64 | 128 | 200 |
+|---|---|---|---|---|
+| Half interventional, unconfounded | 0.155 / 0.151 | 0.074 / 0.082 | 0.052 / 0.053 | **0.042 / 0.047** |
+| Observational only, unconfounded | 0.231 / 0.220 | 0.188 / 0.191 | 0.191 / 0.181 | 0.169 / 0.158 |
+| Half interventional, confounded | 0.189 / 0.175 | 0.121 / 0.121 | 0.068 / 0.052 | 0.073 / 0.061 |
+| Observational only, confounded | 0.316 / 0.301 | 0.273 / 0.269 | 0.267 / 0.222 | 0.275 / 0.213 |
+
+- **It approaches the oracle when it has interventional rows.** On unconfounded
+  graphs with 200 rows, half of them interventional, the excess is 0.042 nats and
+  was still falling slowly at the end (0.090 at 5k steps, 0.047 at 50k, 0.042 at
+  110k).
+- **Observational data hits a floor, as milestone 1 predicted.** The
+  observational-only excess stopped falling with training after about 40k steps,
+  and barely falls with context size beyond 64 rows (0.188 to 0.169). More rows
+  don't settle which way the edges point. Interventional rows do: from 64 rows on,
+  the mixed contexts' excess keeps falling while the observational one doesn't.
+- **Confounding adds to the observational floor.** At 200 rows a hidden
+  confounder raises the observational excess from 0.169 to 0.275, while half
+  interventional contexts stay at 0.073. This is the gap Exp 1 measures.
+
+**What this doesn't settle yet.**
+- The oracle knows the SCM, so some excess is the irreducible cost of learning
+  it from 200 rows. The known-graph Bayesian regression baseline in the brief
+  measures that cost; until it is built, "close to the oracle" has no exact
+  target. For a linear-Gaussian outcome with a handful of parents it should be of
+  order 0.01–0.02 nats at 200 rows, which would leave 0.02–0.03 for the PFN to
+  close.
+- The two priors are scored on their own tasks, so their numbers are not a test of
+  the shortcut milestone 1 found (the brief's tight bounds identify 38% of
+  unconfounded queries' directions). Scoring each checkpoint on the other prior's
+  tasks tests it directly and needs no training.
