@@ -2003,13 +2003,19 @@ def warm_from_joint(model: JointPFN, checkpoint: Path) -> None:
     """Load a joint checkpoint's body and warp into ``model``.
 
     A checkpoint with the same head loads whole; parameters the head has
-    gained since keep their initialisation. Otherwise both heads' column MLPs
-    give the warp in their first BINS + 4 outputs, so a column head's warp
-    carries over to an anchored head; the rest of the head keeps its
-    initialisation.
+    gained since keep their initialisation, and a cluster head with more
+    clusters than the checkpoint repeats its cluster seeds to fill them.
+    Otherwise both heads' column MLPs give the warp in their first BINS + 4
+    outputs, so a column head's warp carries over to an anchored head; the
+    rest of the head keeps its initialisation.
     """
     state = torch.load(checkpoint, map_location="cpu")["model"]
-    if state.keys() <= model.state_dict().keys():
+    own = model.state_dict()
+    if "head.seed" in state and "head.seed" in own:
+        seeds, wanted = state["head.seed"], own["head.seed"].shape[0]
+        assert wanted % seeds.shape[0] == 0, (seeds.shape, wanted)
+        state["head.seed"] = seeds.repeat(wanted // seeds.shape[0], 1)
+    if state.keys() <= own.keys():
         model.load_state_dict(state, strict=False)
         return
     if not hasattr(model, "body"):  # TabJoint: TabPFN gives the marginals
