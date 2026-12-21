@@ -85,3 +85,75 @@ def test_pc_keeps_edges_it_cannot_test() -> None:
     graph = pc(data, 0.05, "sparse_fisherz", show_progress=False, verbose=False)
     assert graph.G.graph[0, 1] != 0
     assert graph.G.graph[0, 2] == 0  # independent and testable: removed
+
+
+def test_bar_moments_match_the_density() -> None:
+    """Mean and sd from the bins equal numerical integrals of the density."""
+    from model import BarDistribution
+
+    borders = torch.tensor([-2.0, -1.0, -0.2, 0.5, 1.5, 3.0])
+    bar = BarDistribution(borders)
+    logits = torch.randn(
+        3, borders.numel() - 1, generator=torch.Generator().manual_seed(0)
+    )
+    grid = torch.linspace(-40, 40, 400_001)
+    density = bar.log_prob(
+        logits[:, None].expand(3, grid.numel(), -1), grid.expand(3, -1)
+    ).exp()
+    mean = torch.trapezoid(density * grid, grid)
+    sd = torch.trapezoid(density * (grid - mean[:, None]) ** 2, grid).sqrt()
+    got_mean, got_sd = bar.moments(logits)
+    assert torch.allclose(got_mean, mean, atol=1e-3), (got_mean, mean)
+    assert torch.allclose(got_sd, sd, atol=1e-3), (got_sd, sd)
+
+
+def test_drift_statistics_separate_noise_from_drift() -> None:
+    """Coherent updates leave only Monte Carlo noise; biased ones leave their KL."""
+    from eval import bar_kl, drift_statistics
+
+    generator = torch.Generator().manual_seed(1)
+    k, n, m = 20, 4000, 8
+    base = torch.distributions.Dirichlet(torch.full((k,), 5.0)).sample((1,))[0]
+    concentration = 200.0
+
+    def updates(centre: torch.Tensor) -> torch.Tensor:
+        torch.manual_seed(int(torch.randint(0, 10**6, (), generator=generator)))
+        return torch.distributions.Dirichlet(centre * concentration).sample((n, m))
+
+    zeros, ones = torch.zeros(n), torch.ones(n)
+    coherent = drift_statistics(
+        base.expand(n, k), updates(base), zeros, ones, torch.zeros(n, m)
+    )
+    excess = coherent["kl"] - coherent["noise"]
+    assert abs(float(excess.mean())) < 0.1 * float(coherent["noise"].mean())
+    shifted = torch.roll(base, 1) * 0.3 + base * 0.7
+    biased = drift_statistics(
+        base.expand(n, k), updates(shifted), zeros, ones, torch.zeros(n, m)
+    )
+    truth = float(bar_kl(shifted, base))
+    got = float((biased["kl"] - biased["noise"]).mean())
+    assert abs(got - truth) < 0.1 * truth, (got, truth)
+
+
+def test_imagined_rows_and_information_gain() -> None:
+    """Imagined rows are complete with the do-cell set; EIG is finite and >= 0."""
+    from eval import expected_information_gain, imagine_rows
+    from model import InterventionalPFN, ModelConfig, prior_borders
+
+    config = replace(PriorConfig(), queries=3, samples=2, max_mask=0.0)
+    generator = torch.Generator().manual_seed(2)
+    task = sample_tasks(config, 4, generator, rows=30)
+    small = ModelConfig(d_model=32, layers=1, heads=2, ff=64, bins=20)
+    torch.manual_seed(0)
+    model = InterventionalPFN(
+        small, prior_borders(task.query_samples, small.bins)
+    ).eval()
+    slot = task.query_intervened[:, 0].int().argmax(-1)
+    value = torch.full((4,), 1.5)
+    values, intervened, observed = imagine_rows(model, task, slot, value, generator)
+    assert torch.equal(observed, task.present)
+    assert torch.equal(values[intervened], value)
+    slots = torch.stack([slot, task.query_target[:, 0]], -1)
+    gain = expected_information_gain(model, task, slots, torch.ones(4, 2), 3, generator)
+    assert gain.shape == (4, 2)
+    assert bool(torch.isfinite(gain).all()) and bool((gain >= 0).all())

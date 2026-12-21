@@ -546,3 +546,128 @@ def append_rows(
         observed=torch.cat([task.observed, observed], 1),
         interventional_rows=task.interventional_rows + intervened.any(-1).sum(-1),
     )
+
+
+def one_query_each(task: Task) -> Task:
+    """(b * q) tasks with one query each: every task's context, once per query."""
+    b, q = task.query_target.shape
+    per_query = {"oracle_mean", "oracle_sd"}
+
+    def split(name: str, x: Tensor) -> Tensor:
+        if name.startswith("query_") or name in per_query:
+            return x.reshape(b * q, 1, *x.shape[2:])
+        return x.repeat_interleave(q, 0)
+
+    scm = SCM(*(getattr(task.scm, f.name).repeat_interleave(q, 0) for f in fields(SCM)))
+    names = [f.name for f in fields(Task) if f.name != "scm"]
+    return Task(**{name: split(name, getattr(task, name)) for name in names}, scm=scm)
+
+
+def with_query(
+    task: Task, values: Tensor, intervened: Tensor, observed: Tensor, target: Tensor
+) -> Task:
+    """The tasks with one new query each, with no samples or oracle.
+
+    Args:
+        task: b tasks.
+        values: (b, D) standardised query-row values, slot order.
+        intervened: (b, D) bool, the do cell.
+        observed: (b, D) bool, the cells the query shows.
+        target: (b,) long, the slot asked about.
+    """
+    b, D = values.shape
+    assert intervened.shape == observed.shape == (b, D) and target.shape == (b,)
+    assert bool((intervened <= observed).all())
+    zeros = torch.zeros(b, 1, device=values.device)
+    return replace(
+        task,
+        query_values=(values * observed)[:, None],
+        query_intervened=intervened[:, None],
+        query_observed=observed[:, None],
+        query_target=target[:, None],
+        query_samples=zeros[..., None],
+        oracle_mean=zeros,
+        oracle_sd=zeros + 1,
+    )
+
+
+def _canonical(slots: Tensor, perm: Tensor) -> Tensor:
+    """Reorder (b, D) from slot to canonical order."""
+    return torch.zeros_like(slots).scatter(-1, perm, slots)
+
+
+def fixed_queries(
+    task: Task,
+    unit: Tensor,
+    samples: int,
+    spread: float,
+    generator: torch.Generator,
+) -> Task:
+    """The tasks asking their first query's cause and outcome at fixed do-values.
+
+    Args:
+        task: b tasks.
+        unit: (q,) do-values in [-1, 1]; the value is unit * spread * the cause's
+            true observational sd, as in ``_do_values``.
+        samples: true outcome samples per query.
+        spread: the prior's ``value_spread``.
+        generator: random source.
+    """
+    scm, (b, D), q = task.scm, task.present.shape, unit.numel()
+    cause_slot = task.query_intervened[:, 0].int().argmax(-1)
+    outcome_slot = task.query_target[:, 0]
+    cause = scm.perm.gather(-1, cause_slot[:, None]).expand(b, q)
+    outcome = scm.perm.gather(-1, outcome_slot[:, None]).expand(b, q)
+    sd = observational_covariance(scm).diagonal(dim1=-2, dim2=-1).sqrt().float()
+    value = unit.to(sd.device) * spread * sd.gather(-1, cause)
+    hot = one_hot(cause, D).bool().repeat_interleave(samples, 1)
+    set_to = value.repeat_interleave(samples, 1)[..., None] * hot
+    draws = simulate(scm, hot, set_to, generator)
+    index = outcome.repeat_interleave(samples, 1)[..., None]
+    raw = draws.gather(-1, index)[..., 0].view(b, q, samples)
+    mean, sd_do = do_moments(scm, cause, value, outcome)
+    o_centre = task.centre.gather(-1, outcome_slot[:, None])
+    o_scale = task.scale.gather(-1, outcome_slot[:, None])
+    c_centre = task.centre.gather(-1, cause_slot[:, None])
+    c_scale = task.scale.gather(-1, cause_slot[:, None])
+    slot_hot = one_hot(cause_slot, D).bool()[:, None].expand(b, q, D)
+    standard = (value - c_centre) / c_scale
+    return replace(
+        task,
+        query_values=standard[..., None] * slot_hot,
+        query_intervened=slot_hot,
+        query_observed=slot_hot,
+        query_target=outcome_slot[:, None].expand(b, q),
+        query_samples=(raw - o_centre[..., None]) / o_scale[..., None],
+        oracle_mean=(mean - o_centre) / o_scale,
+        oracle_sd=sd_do / o_scale,
+    )
+
+
+def run_experiment(
+    task: Task, slot: Tensor, value: Tensor, generator: torch.Generator
+) -> tuple[Tensor, Tensor, Tensor]:
+    """One fully observed row per task from its true SCM under do(X_slot = value).
+
+    Args:
+        task: b tasks.
+        slot: (b,) long, the intervened slot.
+        value: (b,) do-value in the task's standardised units.
+        generator: random source.
+
+    Returns:
+        values, intervened and observed, each (b, 1, D) in slot order,
+        standardised like the context.
+    """
+    scm, D = task.scm, task.present.shape[1]
+    raw = value * task.scale.gather(-1, slot[:, None])[:, 0]
+    raw = raw + task.centre.gather(-1, slot[:, None])[:, 0]
+    cause = scm.perm.gather(-1, slot[:, None])[:, 0]
+    hot = one_hot(cause, D).bool()[:, None]
+    x = simulate(scm, hot, raw[:, None, None] * hot, generator)
+    centre, scale = _canonical(task.centre, scm.perm), _canonical(task.scale, scm.perm)
+    z = (x - centre[:, None]) / scale[:, None] * scm.present[:, None]
+    values = _to_slots(z, scm.perm)
+    intervened = one_hot(slot, D).bool()[:, None]
+    values = torch.where(intervened, value[:, None, None], values)
+    return values, intervened, task.present[:, None].clone()

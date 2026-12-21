@@ -74,6 +74,23 @@ class BarDistribution(nn.Module):
         out = torch.where(y < borders[1], left, inner)
         return torch.where(y >= borders[-2], right, out)
 
+    def moments(self, logits: Tensor) -> tuple[Tensor, Tensor]:
+        """Mean and sd of the distributions given by logits (..., K)."""
+        assert logits.shape[-1] == self.bins, (logits.shape, self.bins)
+        probs = torch.softmax(logits.float(), -1)
+        low, high = self.borders[:-1], self.borders[1:]
+        mean = (low + high) / 2
+        second = (low**2 + low * high + high**2) / 3
+        # Outer bins: half-normals of scale s running out from the inner borders.
+        root = math.sqrt(2 / math.pi)
+        for k, edge, sign in ((0, self.borders[1], -1), (-1, self.borders[-2], 1)):
+            scale = (high[k] - low[k]) * TAIL
+            mean[k] = edge + sign * scale * root
+            second[k] = edge**2 + 2 * sign * edge * scale * root + scale**2
+        first = (probs * mean).sum(-1)
+        variance = (probs * second).sum(-1) - first**2
+        return first, variance.clamp(min=0).sqrt()
+
     def sample(self, logits: Tensor, generator: torch.Generator) -> Tensor:
         """One draw per distribution in logits (..., K), matching ``log_prob``."""
         probs = torch.softmax(logits.float(), -1)

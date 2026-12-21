@@ -1,0 +1,2 @@
+0.83M parameters, starting at step 0
+{"step": 1000, "loss": 1.3641, "minutes": 4.43}

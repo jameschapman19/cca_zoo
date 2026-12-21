@@ -1,4 +1,4 @@
-"""Oracle, statistical checks and the two classical baselines.
+"""Oracle, statistical checks, the two classical baselines, drift and EIG.
 
 Both baselines predict p(outcome | do(cause = v)) by backdoor adjustment with a
 conjugate Bayesian linear regression (``NIGPrior``):
@@ -16,6 +16,12 @@ was intervened on; adjusting for the cause's parents keeps both valid. The
 adjustment averages over the parents' observed values in the observational
 rows (the empirical backdoor formula), so the predictive is a mixture of
 Student-t densities.
+
+``drift`` measures how far a model's predictive moves, on average, when one of
+its own predicted outcomes is added to the context: zero for a coherent
+(martingale) predictive. ``expected_information_gain`` scores candidate
+interventions by how much an imagined row, drawn from the model one variable at
+a time, would change the model's predictive for a set of target queries.
 """
 
 from __future__ import annotations
@@ -28,9 +34,10 @@ import numpy as np
 import torch
 from causallearn.search.ConstraintBased.PC import pc
 from causallearn.utils.cit import MV_FisherZ, register_ci_test
-from prior import Task
+from prior import Task, append_rows, one_query_each, repeat_tasks, with_query
 from scipy.special import gammaln, logsumexp
 from torch import Tensor
+from torch.nn.functional import one_hot
 
 LOG_2PI = math.log(2 * math.pi)
 
@@ -304,3 +311,155 @@ def pc_ida_nll(task: Task, prior: NIGPrior = NIGPrior(), alpha: float = 0.05) ->
             mixture = logsumexp(logps, axis=0) - math.log(len(options))
             out[t, q] = -mixture.mean()
     return torch.from_numpy(out)
+
+
+def bar_kl(p: Tensor, q: Tensor) -> Tensor:
+    """KL(p || q) between bar distributions on the same bins, from bin masses.
+
+    Densities are proportional to mass inside every bin, tails included, so the
+    KL reduces to the discrete KL of the masses.
+    """
+    p, q = p.clamp(min=1e-12), q.clamp(min=1e-12)
+    return (p * (p.log() - q.log())).sum(-1)
+
+
+def drift_statistics(
+    base: Tensor, imagined: Tensor, base_mean: Tensor, base_sd: Tensor, means: Tensor
+) -> dict[str, Tensor]:
+    """Martingale drift from a predictive and its M imagined updates.
+
+    Args:
+        base: (n, K) bin masses of p(y | D).
+        imagined: (n, M, K) bin masses of p(y | D + row_m).
+        base_mean: (n,) mean of p(y | D).
+        base_sd: (n,) its sd.
+        means: (n, M) means of p(y | D + row_m).
+
+    Returns:
+        ``kl``: KL(mean_m p_m || p0), the brief's statistic, per query.
+        ``noise``: its Monte Carlo part, sum_k var_m(p_mk) / (2 M mean_m p_mk),
+        the value it has for a coherent model at this M.
+        ``shift``: (mean_m E_m[y] - E_0[y]) / sd_0, and ``shift_se`` its
+        standard error over the M rows.
+        ``update``: mean_m KL(p_m || p0), how far one imagined row moves the
+        predictive; the scale to judge the drift against.
+    """
+    n, m, k = imagined.shape
+    assert base.shape == (n, k) and means.shape == (n, m), (base.shape, means.shape)
+    mixture = imagined.mean(1)
+    noise = imagined.var(1) / (2 * m * mixture.clamp(min=1e-12))
+    return {
+        "kl": bar_kl(mixture, base),
+        "noise": noise.sum(-1),
+        "shift": (means.mean(1) - base_mean) / base_sd,
+        "shift_se": means.std(1) / math.sqrt(m) / base_sd,
+        "update": bar_kl(imagined, base[:, None]).mean(1),
+    }
+
+
+@torch.no_grad()
+def drift(
+    model: torch.nn.Module, task: Task, imagined: int, generator: torch.Generator
+) -> dict[str, Tensor]:
+    """Drift of each query's predictive under one of its own imagined outcomes.
+
+    For a query do(X_c = v) on X_o, draw y_m ~ p(y | D), add the row
+    (do(X_c = v), X_o = y_m, every other cell missing) to the context, and
+    compare the average updated predictive with p(y | D) (``drift_statistics``).
+    Returns (b * q,) tensors.
+    """
+    single = one_query_each(task)
+    logits = model(single)[:, 0]
+    n, k = logits.shape
+    D = single.present.shape[1]
+    draws = model.bar.sample(logits.repeat_interleave(imagined, 0), generator)
+    many = repeat_tasks(single, imagined)
+    intervened = many.query_intervened[:, 0]
+    target = one_hot(many.query_target[:, 0], D).bool()
+    values = many.query_values[:, 0] * intervened + draws[:, None] * target
+    observed = intervened | target
+    grown = append_rows(many, values[:, None], intervened[:, None], observed[:, None])
+    updated = model(grown)[:, 0]
+    base_mean, base_sd = model.bar.moments(logits)
+    means = model.bar.moments(updated)[0].view(n, imagined)
+    return drift_statistics(
+        torch.softmax(logits, -1),
+        torch.softmax(updated, -1).view(n, imagined, k),
+        base_mean,
+        base_sd,
+        means,
+    )
+
+
+@torch.no_grad()
+def imagine_rows(
+    model: torch.nn.Module,
+    task: Task,
+    slot: Tensor,
+    value: Tensor,
+    generator: torch.Generator,
+) -> tuple[Tensor, Tensor, Tensor]:
+    """One imagined row per task under do(X_slot = value), from the model itself.
+
+    The other present variables are drawn one at a time in a random order, each
+    from p(X_k | do(X_slot = value), the cells drawn so far, context).
+
+    Returns:
+        values, intervened and observed, each (b, D), slot order.
+    """
+    b, D = task.present.shape
+    assert slot.shape == value.shape == (b,), (slot.shape, value.shape)
+    intervened = one_hot(slot, D).bool()
+    eligible = task.present & ~intervened
+    key = torch.rand(b, D, generator=generator, device=value.device)
+    order = key.masked_fill(~eligible, 2.0).argsort(-1)
+    values = value[:, None] * intervened
+    observed = intervened.clone()
+    for step in range(D - 1):
+        target = order[:, step]
+        active = eligible.gather(-1, target[:, None])[:, 0]
+        if not bool(active.any()):
+            break
+        query = with_query(task, values, intervened, observed, target)
+        draw = model.bar.sample(model(query)[:, 0], generator)
+        hot = one_hot(target, D).bool() & active[:, None]
+        values = torch.where(hot, draw[:, None], values)
+        observed = observed | hot
+    assert bool((observed == task.present).all()), "an imagined row is incomplete"
+    return values, intervened, observed
+
+
+@torch.no_grad()
+def expected_information_gain(
+    model: torch.nn.Module,
+    task: Task,
+    slots: Tensor,
+    values: Tensor,
+    imagined: int,
+    generator: torch.Generator,
+) -> Tensor:
+    """(b, C) EIG of candidate interventions about each task's queries.
+
+    EIG(do(X_j = v)) = mean over M imagined rows r_m, and over the task's
+    queries, of KL(p(y | D + r_m) || p(y | D)).
+
+    Args:
+        model: the PFN.
+        task: b tasks; their queries are the targets.
+        slots: (b, C) long, candidate slots (present variables).
+        values: (b, C) candidate do-values, standardised.
+        imagined: M, imagined rows per candidate.
+        generator: random source.
+    """
+    b, c = slots.shape
+    assert values.shape == (b, c), values.shape
+    assert bool(task.present.gather(-1, slots).all()), "candidate on an absent slot"
+    base = torch.softmax(model(task), -1)
+    q, k = base.shape[1:]
+    many = repeat_tasks(task, c * imagined)
+    slot = slots.repeat_interleave(imagined, 1).reshape(-1)
+    value = values.repeat_interleave(imagined, 1).reshape(-1)
+    row, intervened, observed = imagine_rows(model, many, slot, value, generator)
+    grown = append_rows(many, row[:, None], intervened[:, None], observed[:, None])
+    updated = torch.softmax(model(grown), -1).view(b, c, imagined, q, k)
+    return bar_kl(updated, base[:, None, None]).mean((2, 3))
