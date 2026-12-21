@@ -267,3 +267,92 @@ built around it.
   decides whether Exp 3 is worth GPU time.
 - Frame the contribution as H3 → H2: coherence as a precondition for self-imagined
   experimental design, with Exp 1 as a sanity check rather than a result.
+
+## Milestone 5: drift, then Exp 2 (active against random)
+
+![Exp 2](results/m5/exp2.png)
+
+**A model change the brief's Exp 2 needs.** Exp 2 imagines a row by "sampling
+the row's variables one at a time from the model's own predictive, appending as
+you go". That requires in-row conditionals, p(X_k | do(X_j = v), cells of the same
+row drawn so far, D). But the brief's query rows show only their do-value, so the
+milestone 2 model can't express them. Query rows can now also show some of their
+own other cells (`PriorConfig.query_reveal`). The prior scores these against an
+exact conditional oracle from the analytic do-joint (`prior.do_joint`, tested
+against `do_moments` and by simulation).
+
+The milestone 2 brief checkpoint was fine-tuned with half of all queries revealing
+cells: 40,000 steps, learning rate 1e-4, `results/m5/reveal/`. The run was resumed
+once from step 34,000; resuming is exact, so steps 34,001–35,000 appear twice in
+its log. On revealed queries at 200 rows it went from 0.28 to 0.11 nats above the
+exact conditional answer (0.49 to 0.25 with a confounder). Ordinary queries
+didn't suffer: half interventional at 200 rows went from 0.042 to 0.036.
+
+**Drift** (`experiments/drift.py`, `results/m5/drift_*.png`). For each query, M =
+64 outcomes are drawn from the model's own predictive. Each is added as a context
+row, and the average updated predictive is compared with the original. The table
+reports that KL net of its Monte Carlo part, beside the size of one update.
+
+| Context, nats | One update | Drift, milestone 2 model | Drift, fine-tuned |
+|---|---|---|---|
+| half interventional, 32 rows | 0.024 | 0.0012 (5%) | 0.0016 (7%) |
+| half interventional, 199 rows | 0.0006 | 0.00003 (4%) | 0.00003 (5%) |
+| observational, 32 rows | 0.086 | 0.0031 (4%) | 0.0027 (3%) |
+| observational, 199 rows | 0.048 | 0.0044 (9%) | 0.0032 (7%) |
+
+- **Drift is real but small:** 3–9% of a single update. The predictive mean moves
+  significantly for 20–40% of queries, against 5% by chance, and slightly towards
+  zero in observational contexts.
+- **The brief's statistic at M = 8 is mostly Monte Carlo noise:** 0.010–0.017 in
+  observational contexts, against a true drift of 0.002–0.004. Its noise part
+  grows with the size of each update. Used unchanged as Exp 3's penalty, it would
+  mostly train the model to ignore new rows rather than to be coherent. Exp 3
+  should penalise the noise-corrected statistic, `kl - noise`.
+
+**Exp 2** (`experiments/exp2.py`, fine-tuned model).
+- **Setup.** 256 tasks per panel, each starting from 50 observational rows. The
+  target is one do-distribution asked at 8 do-values. Each policy runs ten
+  one-row experiments on the true SCM.
+- **Policies.**
+  - *Active* takes the candidate with the highest EIG: any present variable at
+    ±1.5 or ±3 sd, with 8 imagined rows per candidate.
+  - *Random* draws uniformly from the same grid.
+  - *Direct* always intervenes on the target's cause at ±3 sd, alternating.
+- **The known-graph EIG reference was dropped.** With backdoor regression on the
+  true graph, only rows that intervene on the cause are informative, so that
+  policy reduces to *direct*.
+
+Paired differences over tasks (negative means active is better), nats per query
+(SE):
+
+| | after 1 experiment | 2 | 3 | 10 |
+|---|---|---|---|---|
+| Unconfounded, active − random | −0.059 (0.012) | −0.051 (0.011) | −0.039 (0.010) | −0.014 (0.005) |
+| Unconfounded, active − direct | −0.001 (0.009) | +0.008 (0.006) | +0.005 (0.004) | +0.004 (0.003) |
+| Confounded, active − random | −0.187 (0.031) | −0.220 (0.030) | −0.237 (0.028) | −0.104 (0.016) |
+| Confounded, active − direct | +0.056 (0.022) | +0.075 (0.017) | +0.039 (0.012) | +0.009 (0.005) |
+
+- **Hypothesis 2 holds against random choice.** Choosing by the PFN's own EIG
+  reaches, after 3 experiments, a confounded target that random choice hasn't
+  reached after 10 (0.28 against 0.32 nats above the oracle).
+- **It trails the simple heuristic.** Always intervening on the cause is ahead
+  by 0.04–0.08 nats over the first three confounded experiments. Active picks the
+  cause 63–75% of the time and the outcome 16–22% of the time.
+- **In-row training helped a little.** With the milestone 2 model, which never
+  saw revealed cells (`results/m5/exp2_m2model/`), active trailed direct by 0.098
+  rather than 0.075 after two confounded experiments, and by 0.012 rather than
+  −0.001 after one unconfounded experiment. Both models beat random by similar
+  margins.
+
+**Why active trails direct.** A coherent, calibrated predictive makes greedy EIG
+the choice that minimises the model's own expected NLL, so a fixed heuristic
+shouldn't beat it by this much. Three explanations fit:
+1. Monte Carlo noise in the EIG estimates: 8 imagined rows per candidate, argmax
+   over 20 candidates.
+2. Miscalibrated or incoherent imagined updates. This is exactly hypothesis 3's
+   claim, and drift says the updates are 3–9% incoherent.
+3. Greedy one-step choice.
+
+Rerunning a subset with 32 imagined rows per candidate would separate 1 from 2
+and 3 at little cost. If the gap survives, Exp 3 has a concrete target: a drift
+penalty should shrink the active−direct gap, not just the drift.
