@@ -1,0 +1,299 @@
+{
+ "config": {
+  "rows": [
+   32,
+   64,
+   128,
+   200
+  ],
+  "tasks": 1024,
+  "queries": 32,
+  "samples": 4,
+  "seed": 20000,
+  "biased": 0.1,
+  "alpha": 0.05
+ },
+ "nig_prior": {
+  "precision": 0.1,
+  "shape": 1.0,
+  "rate": 1.0
+ },
+ "checkpoint": "results/m2/brief/checkpoint.pt",
+ "commit": "4934a5153c23319c2490a15bb5bc05235553eff9",
+ "excess": {
+  "unconfounded": {
+   "pfn": {
+    "mixed": {
+     "32": {
+      "mean": 0.1439,
+      "se": 0.0043,
+      "tasks": 705,
+      "queries": 22560
+     },
+     "64": {
+      "mean": 0.0831,
+      "se": 0.0028,
+      "tasks": 722,
+      "queries": 23104
+     },
+     "128": {
+      "mean": 0.0518,
+      "se": 0.002,
+      "tasks": 713,
+      "queries": 22816
+     },
+     "200": {
+      "mean": 0.0396,
+      "se": 0.0018,
+      "tasks": 708,
+      "queries": 22656
+     }
+    },
+    "observational": {
+     "32": {
+      "mean": 0.2295,
+      "se": 0.0062,
+      "tasks": 705,
+      "queries": 22560
+     },
+     "64": {
+      "mean": 0.1975,
+      "se": 0.0058,
+      "tasks": 722,
+      "queries": 23104
+     },
+     "128": {
+      "mean": 0.1845,
+      "se": 0.0057,
+      "tasks": 713,
+      "queries": 22816
+     },
+     "200": {
+      "mean": 0.1759,
+      "se": 0.0057,
+      "tasks": 708,
+      "queries": 22656
+     }
+    }
+   },
+   "pc": {
+    "mixed": {
+     "32": {
+      "mean": 0.2425,
+      "se": 0.0054,
+      "tasks": 705,
+      "queries": 22560
+     },
+     "64": {
+      "mean": 0.1745,
+      "se": 0.0047,
+      "tasks": 722,
+      "queries": 23104
+     },
+     "128": {
+      "mean": 0.1378,
+      "se": 0.0044,
+      "tasks": 713,
+      "queries": 22816
+     },
+     "200": {
+      "mean": 0.1306,
+      "se": 0.0063,
+      "tasks": 708,
+      "queries": 22656
+     }
+    },
+    "observational": {
+     "32": {
+      "mean": 0.3355,
+      "se": 0.0115,
+      "tasks": 705,
+      "queries": 22560
+     },
+     "64": {
+      "mean": 0.2904,
+      "se": 0.0138,
+      "tasks": 722,
+      "queries": 23104
+     },
+     "128": {
+      "mean": 0.2845,
+      "se": 0.0171,
+      "tasks": 713,
+      "queries": 22816
+     },
+     "200": {
+      "mean": 0.2649,
+      "se": 0.0178,
+      "tasks": 708,
+      "queries": 22656
+     }
+    }
+   },
+   "known": {
+    "mixed": {
+     "32": {
+      "mean": 0.0989,
+      "se": 0.0028,
+      "tasks": 705,
+      "queries": 22560
+     },
+     "64": {
+      "mean": 0.0503,
+      "se": 0.0015,
+      "tasks": 722,
+      "queries": 23104
+     },
+     "128": {
+      "mean": 0.0251,
+      "se": 0.0009,
+      "tasks": 713,
+      "queries": 22816
+     },
+     "200": {
+      "mean": 0.0152,
+      "se": 0.0007,
+      "tasks": 708,
+      "queries": 22656
+     }
+    },
+    "observational": {
+     "32": {
+      "mean": 0.0762,
+      "se": 0.0025,
+      "tasks": 705,
+      "queries": 22560
+     },
+     "64": {
+      "mean": 0.0426,
+      "se": 0.0015,
+      "tasks": 722,
+      "queries": 23104
+     },
+     "128": {
+      "mean": 0.0226,
+      "se": 0.0011,
+      "tasks": 713,
+      "queries": 22816
+     },
+     "200": {
+      "mean": 0.0141,
+      "se": 0.001,
+      "tasks": 708,
+      "queries": 22656
+     }
+    }
+   }
+  },
+  "confounded": {
+   "pfn": {
+    "mixed": {
+     "32": {
+      "mean": 0.2842,
+      "se": 0.0209,
+      "tasks": 307,
+      "queries": 2132
+     },
+     "64": {
+      "mean": 0.2154,
+      "se": 0.022,
+      "tasks": 294,
+      "queries": 2078
+     },
+     "128": {
+      "mean": 0.1484,
+      "se": 0.0149,
+      "tasks": 302,
+      "queries": 1923
+     },
+     "200": {
+      "mean": 0.1258,
+      "se": 0.0158,
+      "tasks": 308,
+      "queries": 2099
+     }
+    },
+    "observational": {
+     "32": {
+      "mean": 0.4899,
+      "se": 0.0394,
+      "tasks": 307,
+      "queries": 2132
+     },
+     "64": {
+      "mean": 0.5123,
+      "se": 0.0444,
+      "tasks": 294,
+      "queries": 2078
+     },
+     "128": {
+      "mean": 0.4801,
+      "se": 0.038,
+      "tasks": 302,
+      "queries": 1923
+     },
+     "200": {
+      "mean": 0.4778,
+      "se": 0.039,
+      "tasks": 308,
+      "queries": 2099
+     }
+    }
+   },
+   "pc": {
+    "mixed": {
+     "32": {
+      "mean": 0.3172,
+      "se": 0.0216,
+      "tasks": 307,
+      "queries": 2132
+     },
+     "64": {
+      "mean": 0.2861,
+      "se": 0.0217,
+      "tasks": 294,
+      "queries": 2078
+     },
+     "128": {
+      "mean": 0.2508,
+      "se": 0.0181,
+      "tasks": 302,
+      "queries": 1923
+     },
+     "200": {
+      "mean": 0.2757,
+      "se": 0.0262,
+      "tasks": 308,
+      "queries": 2099
+     }
+    },
+    "observational": {
+     "32": {
+      "mean": 0.6243,
+      "se": 0.0401,
+      "tasks": 307,
+      "queries": 2132
+     },
+     "64": {
+      "mean": 0.8144,
+      "se": 0.0811,
+      "tasks": 294,
+      "queries": 2078
+     },
+     "128": {
+      "mean": 0.8805,
+      "se": 0.0906,
+      "tasks": 302,
+      "queries": 1923
+     },
+     "200": {
+      "mean": 1.0267,
+      "se": 0.1238,
+      "tasks": 308,
+      "queries": 2099
+     }
+    }
+   }
+  }
+ }
+}

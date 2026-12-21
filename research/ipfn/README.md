@@ -5,15 +5,17 @@ causal models. It tests three things: whether interventional rows close the gap 
 observational data leaves, whether choosing interventions by expected information
 gain beats random choice, and whether penalising martingale drift helps either.
 
-Layout: `prior.py` (SCMs, interventions, tasks, analytic do-distribution), `eval.py`
-(oracle NLL and statistical checks), `experiments/` (one script per milestone), and
-`tests/`. `model.py` and `train.py` come with milestone 2.
+Layout: `prior.py` (SCMs, interventions, tasks, analytic do-distribution), `model.py`
+and `train.py` (the PFN), `eval.py` (oracle, baselines and statistical checks),
+`experiments/` (one script per milestone), and `tests/`.
 
-Run everything from this folder:
+Dependencies: PyTorch, NumPy, SciPy, Matplotlib, and `causal-learn==0.1.4.8` for the
+PC baseline (added with approval at milestone 3). Run everything from this folder:
 
 ```
 python -m pytest tests --no-cov
 python -m experiments.m1_prior
+python -m experiments.exp1 results/m2/brief/checkpoint.pt
 ```
 
 ## Milestone 1: prior and oracle
@@ -124,3 +126,68 @@ NLL above the oracle at the end, nats (brief prior / widened prior):
   the shortcut milestone 1 found (the brief's tight bounds identify 38% of
   unconfounded queries' directions). Scoring each checkpoint on the other prior's
   tasks tests it directly and needs no training.
+
+## Milestone 3: Exp 1, observation against intervention
+
+![Exp 1](results/m3/exp1.png)
+
+The brief-prior checkpoint from milestone 2, scored on 1,024 fresh tasks per context
+size, against two baselines in `eval.py`:
+
+- **True graph, then regression.** The outcome is regressed on the cause and the
+  cause's true parents (backdoor adjustment) with a conjugate Normal-inverse-gamma
+  prior, and the parents are averaged over the observed rows. It's only valid
+  without a hidden confounder, so it appears only in the left panel. It is the
+  finite-data reference: what a learner who knew the graph would pay for 32–200
+  rows.
+- **PC, then regression.** PC (causal-learn, Fisher-z, alpha 0.05) learns an
+  equivalence class from the observational rows. Local IDA (Maathuis et al. 2009)
+  lists the cause's possible parent sets, each is adjusted for as above, and the
+  densities are averaged with equal weight. This is the realistic pipeline.
+
+The left panel scores every query of unconfounded SCMs. The right panel scores
+confounded SCMs, and only the queries the confounder actually biases: those where
+adjusting for the true observed parents is off by more than 0.1 outcome sd per cause
+sd at infinite data, about a fifth of them. Bands are ±2 standard errors, clustered
+by task. Numbers are in `results/m3/exp1.json`.
+
+NLL above the oracle at 200 rows, nats:
+
+| | PFN | PC, then regression | True graph |
+|---|---|---|---|
+| Unconfounded, half interventional | 0.040 | 0.131 | 0.015 |
+| Unconfounded, observational only | 0.176 | 0.265 | 0.014 |
+| Confounded and biased, half interventional | 0.126 | 0.276 | — |
+| Confounded and biased, observational only | 0.478 | 1.027 | — |
+
+- **Hypothesis 1 holds.** On the queries a confounder biases, observational data
+  leaves the PFN 0.48 nats above the oracle at every context size from 32 to 200
+  rows; more observations don't help. With half the rows interventional it falls
+  from 0.28 to 0.13 and is still falling.
+- **PC gets worse with more data under confounding, the PFN doesn't.** PC's
+  observational excess rises from 0.62 to 1.03: more rows make it more confident in
+  the wrong adjustment. The PFN's stays flat, which is what a calibrated posterior
+  over unidentifiable answers should do.
+- **The PFN beats the realistic pipeline in every cell,** by 0.03 nats (confounded,
+  32 rows, half interventional) to 0.55 (confounded, 200 rows, observational).
+- **On unconfounded graphs the PFN is 0.025 nats above a learner that knows the
+  graph,** when half the rows are interventional (0.040 against 0.015). With
+  observations only, the gap is 0.16, which is the cost of not knowing the edges'
+  direction. Milestone 2 predicted 0.01–0.02 for the known-graph floor; it is 0.015.
+
+**Caveats.**
+- The known-graph baseline uses a vague Normal-inverse-gamma prior, not the SCM
+  prior, so it is a reference rather than a strict lower bound. It can be beaten in
+  principle by a learner that uses the prior's weight and noise bounds, as the PFN
+  can.
+- PC discovers the graph from observational rows only, and regresses on those plus
+  rows where only the cause was intervened. It doesn't use the other interventional
+  rows, which a joint causal-discovery method such as GIES would. So it is the
+  realistic observational pipeline, not the best possible use of mixed data.
+- When too few rows are jointly observed for a conditional-independence test (at 32
+  rows with masking), PC keeps the edge rather than fail.
+- The PFN was trained on the brief's tight prior, which milestone 1 showed leaks
+  edge direction through its bounds. Part of its lead over PC on observational
+  data may be that shortcut. Scoring the widened-prior checkpoint on widened tasks
+  would show how much.
+
