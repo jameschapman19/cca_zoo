@@ -92,6 +92,24 @@ def test_training_resumes_exactly(
     assert all(("drift" in r) == (drift_weight > 0) for r in records if "loss" in r)
 
 
+def test_bar_cdf_integrates_the_density() -> None:
+    """The CDF runs from 0 to 1, integrates the density, and gives uniform PITs."""
+    borders = torch.tensor([-2.0, -1.0, -0.2, 0.5, 1.5, 3.0])
+    bar = BarDistribution(borders)
+    logits = torch.tensor([0.5, -0.3, 0.2, 0.0, 0.8])
+    grid = torch.linspace(-30, 30, 120_001)
+    cdf = bar.cdf(logits.expand(grid.numel(), -1), grid)
+    assert float(cdf[0]) < 1e-6 and float(cdf[-1]) > 1 - 1e-6
+    assert bool((cdf.diff() >= -1e-7).all())
+    density = bar.log_prob(logits.expand(grid.numel(), -1), grid).exp().double()
+    integral = torch.cumulative_trapezoid(density, grid.double())
+    assert torch.allclose(cdf[1:].double(), integral, atol=1e-4)
+    y = bar.sample(logits.expand(100_000, -1), torch.Generator().manual_seed(1))
+    pit = bar.cdf(logits.expand(100_000, -1), y)
+    counts = torch.histc(pit, bins=10, min=0, max=1) / 100_000
+    assert torch.allclose(counts, torch.full((10,), 0.1), atol=0.006)
+
+
 def test_bar_samples_follow_the_density() -> None:
     """Sampled bin frequencies and tail spreads match the bar distribution."""
     borders = torch.tensor([-2.0, -1.0, -0.2, 0.5, 1.5, 3.0])

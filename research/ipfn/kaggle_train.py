@@ -29,6 +29,9 @@ git("sparse-checkout", "set", "research/ipfn")
 git("fetch", "-q", "--depth", "1", "origin", COMMIT)
 git("checkout", "-q", "FETCH_HEAD")
 os.chdir("research/ipfn")
+subprocess.run(
+    [sys.executable, "-m", "pip", "install", "-q", "causal-learn==0.1.4.8"], check=True
+)
 
 out = Path("/kaggle/working/run")
 out.mkdir(parents=True, exist_ok=True)

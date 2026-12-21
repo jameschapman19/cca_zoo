@@ -91,6 +91,29 @@ class BarDistribution(nn.Module):
         variance = (probs * second).sum(-1) - first**2
         return first, variance.clamp(min=0).sqrt()
 
+    def cdf(self, logits: Tensor, y: Tensor) -> Tensor:
+        """P(Y <= y) under the distributions given by logits (..., K)."""
+        assert logits.shape[-1] == self.bins, (logits.shape, self.bins)
+        assert logits.shape[:-1] == y.shape, (logits.shape, y.shape)
+        borders, width = self.borders, self.borders.diff()
+        mass = torch.softmax(logits.float(), -1)
+        below = torch.cumsum(mass, -1) - mass
+        index = (torch.searchsorted(borders, y.contiguous(), right=True) - 1).clamp(
+            0, self.bins - 1
+        )
+        share = ((y - borders[index]) / width[index]).clamp(0, 1)
+        inner = below.gather(-1, index[..., None])[..., 0]
+        inner = inner + mass.gather(-1, index[..., None])[..., 0] * share
+        # A half-normal of scale s is beyond distance d with probability
+        # erfc(d / (s sqrt 2)).
+        root = math.sqrt(2)
+        left_d = (borders[1] - y).clamp(min=0) / (width[0] * TAIL * root)
+        right_d = (y - borders[-2]).clamp(min=0) / (width[-1] * TAIL * root)
+        left = mass[..., 0] * torch.erfc(left_d)
+        right = 1 - mass[..., -1] * torch.erfc(right_d)
+        out = torch.where(y < borders[1], left, inner)
+        return torch.where(y >= borders[-2], right, out)
+
     def entropy(self, logits: Tensor) -> Tensor:
         """Differential entropy of the distributions given by logits (..., K).
 
