@@ -1,0 +1,268 @@
+{
+ "config": {
+  "rows": [
+   32,
+   64,
+   128,
+   199
+  ],
+  "tasks": 128,
+  "queries": 4,
+  "imagined": 64,
+  "brief_imagined": 8,
+  "chunk": 16,
+  "seed": 30000
+ },
+ "checkpoint": "results/m2/brief/checkpoint.pt",
+ "commit": "9946f7fbe4a9ac43874e683cd77a30c62252e691",
+ "drift": {
+  "mixed/32": {
+   "update": {
+    "mean": 0.02432,
+    "se": 0.00235
+   },
+   "drift": {
+    "mean": 0.00122,
+    "se": 0.00018
+   },
+   "raw_kl": {
+    "mean": 0.00173,
+    "se": 0.0002
+   },
+   "noise": {
+    "mean": 0.00052,
+    "se": 5e-05
+   },
+   "brief_kl_m8": {
+    "mean": 0.00515,
+    "se": 0.00067
+   },
+   "shift": {
+    "mean": -0.00143,
+    "se": 0.00137
+   },
+   "abs_shift": {
+    "mean": 0.01677,
+    "se": 0.00109
+   },
+   "significant_shift": 0.24
+  },
+  "mixed/64": {
+   "update": {
+    "mean": 0.00758,
+    "se": 0.00093
+   },
+   "drift": {
+    "mean": 0.00039,
+    "se": 7e-05
+   },
+   "raw_kl": {
+    "mean": 0.00057,
+    "se": 9e-05
+   },
+   "noise": {
+    "mean": 0.00018,
+    "se": 2e-05
+   },
+   "brief_kl_m8": {
+    "mean": 0.00137,
+    "se": 0.00031
+   },
+   "shift": {
+    "mean": -0.00243,
+    "se": 0.0009
+   },
+   "abs_shift": {
+    "mean": 0.00988,
+    "se": 0.0008
+   },
+   "significant_shift": 0.248
+  },
+  "mixed/128": {
+   "update": {
+    "mean": 0.00232,
+    "se": 0.00031
+   },
+   "drift": {
+    "mean": 0.00013,
+    "se": 2e-05
+   },
+   "raw_kl": {
+    "mean": 0.00017,
+    "se": 3e-05
+   },
+   "noise": {
+    "mean": 5e-05,
+    "se": 1e-05
+   },
+   "brief_kl_m8": {
+    "mean": 0.00045,
+    "se": 8e-05
+   },
+   "shift": {
+    "mean": -0.00124,
+    "se": 0.00053
+   },
+   "abs_shift": {
+    "mean": 0.00541,
+    "se": 0.00047
+   },
+   "significant_shift": 0.27
+  },
+  "mixed/199": {
+   "update": {
+    "mean": 0.00078,
+    "se": 0.00013
+   },
+   "drift": {
+    "mean": 3e-05,
+    "se": 1e-05
+   },
+   "raw_kl": {
+    "mean": 4e-05,
+    "se": 1e-05
+   },
+   "noise": {
+    "mean": 1e-05,
+    "se": 0.0
+   },
+   "brief_kl_m8": {
+    "mean": 0.00027,
+    "se": 0.00013
+   },
+   "shift": {
+    "mean": -0.00053,
+    "se": 0.00023
+   },
+   "abs_shift": {
+    "mean": 0.0028,
+    "se": 0.0002
+   },
+   "significant_shift": 0.266
+  },
+  "observational/32": {
+   "update": {
+    "mean": 0.07894,
+    "se": 0.00664
+   },
+   "drift": {
+    "mean": 0.00312,
+    "se": 0.00037
+   },
+   "raw_kl": {
+    "mean": 0.00493,
+    "se": 0.00045
+   },
+   "noise": {
+    "mean": 0.00182,
+    "se": 0.00013
+   },
+   "brief_kl_m8": {
+    "mean": 0.01692,
+    "se": 0.00159
+   },
+   "shift": {
+    "mean": -0.0027,
+    "se": 0.00199
+   },
+   "abs_shift": {
+    "mean": 0.02705,
+    "se": 0.00159
+   },
+   "significant_shift": 0.199
+  },
+  "observational/64": {
+   "update": {
+    "mean": 0.07113,
+    "se": 0.00623
+   },
+   "drift": {
+    "mean": 0.00244,
+    "se": 0.00033
+   },
+   "raw_kl": {
+    "mean": 0.00396,
+    "se": 0.00038
+   },
+   "noise": {
+    "mean": 0.00152,
+    "se": 0.00011
+   },
+   "brief_kl_m8": {
+    "mean": 0.01312,
+    "se": 0.00135
+   },
+   "shift": {
+    "mean": -0.00149,
+    "se": 0.00151
+   },
+   "abs_shift": {
+    "mean": 0.02386,
+    "se": 0.00149
+   },
+   "significant_shift": 0.236
+  },
+  "observational/128": {
+   "update": {
+    "mean": 0.05798,
+    "se": 0.00457
+   },
+   "drift": {
+    "mean": 0.00346,
+    "se": 0.00041
+   },
+   "raw_kl": {
+    "mean": 0.00464,
+    "se": 0.00046
+   },
+   "noise": {
+    "mean": 0.00119,
+    "se": 9e-05
+   },
+   "brief_kl_m8": {
+    "mean": 0.01309,
+    "se": 0.00165
+   },
+   "shift": {
+    "mean": -0.0038,
+    "se": 0.00219
+   },
+   "abs_shift": {
+    "mean": 0.02663,
+    "se": 0.00194
+   },
+   "significant_shift": 0.348
+  },
+  "observational/199": {
+   "update": {
+    "mean": 0.04875,
+    "se": 0.00481
+   },
+   "drift": {
+    "mean": 0.00435,
+    "se": 0.00051
+   },
+   "raw_kl": {
+    "mean": 0.00524,
+    "se": 0.00056
+   },
+   "noise": {
+    "mean": 0.0009,
+    "se": 8e-05
+   },
+   "brief_kl_m8": {
+    "mean": 0.01023,
+    "se": 0.00128
+   },
+   "shift": {
+    "mean": -0.00728,
+    "se": 0.00213
+   },
+   "abs_shift": {
+    "mean": 0.02806,
+    "se": 0.00213
+   },
+   "significant_shift": 0.406
+  }
+ }
+}
