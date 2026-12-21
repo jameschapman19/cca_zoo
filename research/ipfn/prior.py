@@ -28,7 +28,7 @@ slot s.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
 
 import torch
 from torch import Tensor
@@ -62,6 +62,10 @@ class PriorConfig:
     queries: int = 32
     # true outcome samples per query
     samples: int = 1
+    # Share of queries that also show some of their own row's other cells (each
+    # eligible cell with a per-query probability ~ U(0, 1)), so the model learns
+    # in-row conditionals p(X_o | do(X_c = v), X_S). Needs samples == 1.
+    query_reveal: float = 0.0
     # hook for MLP mechanisms, not implemented yet
     mechanism: str = "linear"
 
@@ -112,13 +116,16 @@ class Task:
         intervened: (b, n, D) bool.
         observed: (b, n, D) bool.
         present: (b, D) bool.
-        query_values: (b, q, D), the do-value in the intervened slot, zero
-            elsewhere.
+        query_values: (b, q, D), the do-value in the intervened slot, the
+            revealed values in revealed slots, zero elsewhere.
         query_intervened: (b, q, D) bool, one-hot.
+        query_observed: (b, q, D) bool, the query row's cells the model sees:
+            the do-value and any revealed cells.
         query_target: (b, q) long, the slot of the outcome variable.
         query_samples: (b, q, s), true samples of the outcome under the
             intervention.
-        oracle_mean: (b, q), mean of the analytic do-distribution.
+        oracle_mean: (b, q), mean of the analytic do-distribution, given the
+            revealed cells.
         oracle_sd: (b, q), its sd.
         centre: (b, D), the standardisation's centre in slot order.
         scale: (b, D), its scale.
@@ -133,6 +140,7 @@ class Task:
     present: Tensor
     query_values: Tensor
     query_intervened: Tensor
+    query_observed: Tensor
     query_target: Tensor
     query_samples: Tensor
     oracle_mean: Tensor
@@ -297,6 +305,64 @@ def do_moments(
     return mean.float(), variance.sqrt().float()
 
 
+def do_joint(scm: SCM, cause: Tensor, value: Tensor) -> tuple[Tensor, Tensor]:
+    """Analytic joint mean and covariance of all variables under do(X_cause = value).
+
+    Args:
+        scm: the SCMs, batch b.
+        cause: (b, q) long canonical index.
+        value: (b, q) do-values.
+
+    Returns:
+        mean (b, q, D) and covariance (b, q, D, D), canonical order, float64. The
+        cause's row and column of the covariance are zero.
+    """
+    b, q = cause.shape
+    assert value.shape == (b, q), value.shape
+    D = scm.weights.shape[-1]
+    keep = 1.0 - one_hot(cause, D).double()  # (b, q, D)
+    weights = scm.weights.double()[:, None] * keep[:, :, None, :]
+    total = _total_effects(weights)  # (b, q, D, D), row i: effects of i
+    from_cause = total.gather(-2, cause[..., None, None].expand(b, q, 1, D))[..., 0, :]
+    mean = value.double()[..., None] * from_cause
+    from_noise = total * (scm.noise.double()[:, None] * keep)[..., None]
+    loading = (scm.confounder.double()[:, None] * keep)[:, :, None] @ total
+    covariance = from_noise.mT @ from_noise + loading.mT @ loading
+    return mean, covariance
+
+
+def conditional_moments(
+    mean: Tensor, covariance: Tensor, outcome: Tensor, given: Tensor, values: Tensor
+) -> tuple[Tensor, Tensor]:
+    """Mean and sd of one Gaussian coordinate given others.
+
+    Args:
+        mean: (b, q, D).
+        covariance: (b, q, D, D).
+        outcome: (b, q) long index of the coordinate.
+        given: (b, q, D) bool, the conditioning coordinates (not the outcome).
+        values: (b, q, D), their values (ignored elsewhere).
+
+    Returns:
+        mean and sd, each (b, q), float64.
+    """
+    b, q, D = mean.shape
+    assert not bool(given.gather(-1, outcome[..., None]).any()), "outcome is given"
+    g = given.double()
+    # Restrict to the given block by zeroing the rest and putting ones on its
+    # diagonal, so a single batched solve handles every conditioning pattern.
+    block = covariance * g[..., :, None] * g[..., None, :]
+    block = block + torch.diag_embed(1.0 - g)
+    index = outcome[..., None, None].expand(b, q, D, 1)
+    cross = covariance.gather(-1, index)[..., 0] * g  # (b, q, D)
+    weights = torch.linalg.solve(block, cross[..., None])[..., 0]
+    shift = (weights * (values.double() - mean) * g).sum(-1)
+    centre = mean.gather(-1, outcome[..., None])[..., 0] + shift
+    variance = covariance.gather(-1, index)[..., 0].gather(-1, outcome[..., None])
+    variance = variance[..., 0] - (weights * cross).sum(-1)
+    return centre, variance.clamp(min=0).sqrt()
+
+
 def _to_slots(canonical: Tensor, perm: Tensor) -> Tensor:
     """Reorder the last axis of (b, ..., D) from canonical to slot order."""
     shape = (perm.shape[0], *([1] * (canonical.dim() - 2)), perm.shape[-1])
@@ -326,6 +392,46 @@ def _do_values(
     sd = observational_covariance(scm).diagonal(dim1=-2, dim2=-1).sqrt().float()
     unit = 2 * torch.rand(cause.shape, generator=generator, device=cause.device) - 1
     return unit * spread * sd.gather(-1, cause)
+
+
+def _sample_queries(
+    config: PriorConfig, scm: SCM, generator: torch.Generator
+) -> tuple[Tensor, ...]:
+    """Queries do(X_cause = v) on another present outcome, canonical order.
+
+    Returns cause, outcome, value, the cause's one-hot, the full draws
+    (b, q * s, D), the outcome samples (b, q, s), the revealed cells, and the
+    oracle's mean and sd given them.
+    """
+    batch, D = scm.present.shape
+    device = scm.present.device
+    q, s = config.queries, config.samples
+    q_cause = _random_present(scm, (batch, q), generator)
+    q_outcome = _random_present(scm, (batch, q), generator, avoid=q_cause)
+    q_value = _do_values(scm, q_cause, config.value_spread, generator)
+    q_hot = one_hot(q_cause, D).bool()
+    repeated = q_hot.repeat_interleave(s, 1)
+    set_to = q_value.repeat_interleave(s, 1)[..., None] * repeated
+    draws = simulate(scm, repeated, set_to, generator)
+    outcome = q_outcome.repeat_interleave(s, 1)[..., None]
+    samples = draws.gather(-1, outcome)[..., 0].view(batch, q, s)
+    revealed = torch.zeros(batch, q, D, dtype=torch.bool, device=device)
+    if config.query_reveal > 0:
+        assert s == 1, "revealed cells must come from the query's single draw"
+        shape = (batch, q, 1)
+        shows = torch.rand(shape, generator=generator, device=device)
+        rate = torch.rand(shape, generator=generator, device=device)
+        cells = torch.rand(batch, q, D, generator=generator, device=device)
+        eligible = scm.present[:, None] & ~q_hot & ~one_hot(q_outcome, D).bool()
+        revealed = (shows < config.query_reveal) & (cells < rate) & eligible
+        joint_mean, joint_cov = do_joint(scm, q_cause, q_value)
+        mean, sd = conditional_moments(
+            joint_mean, joint_cov, q_outcome, revealed, draws.double()
+        )
+        mean, sd = mean.float(), sd.float()
+    else:
+        mean, sd = do_moments(scm, q_cause, q_value, q_outcome)
+    return q_cause, q_outcome, q_value, q_hot, draws, samples, revealed, mean, sd
 
 
 def sample_tasks(
@@ -376,18 +482,9 @@ def sample_tasks(
     masked = masked & ~hot & (torch.arange(rows, device=device) >= 2)[None, :, None]
     observed = scm.present[:, None] & ~masked
 
-    # Queries: do(X_cause = v), outcome another present variable.
-    q, s = config.queries, config.samples
-    q_cause = _random_present(scm, (batch, q), generator)
-    q_outcome = _random_present(scm, (batch, q), generator, avoid=q_cause)
-    q_value = _do_values(scm, q_cause, config.value_spread, generator)
-    q_hot = one_hot(q_cause, D).bool()
-    repeated = q_hot.repeat_interleave(s, 1)
-    set_to = q_value.repeat_interleave(s, 1)[..., None] * repeated
-    draws = simulate(scm, repeated, set_to, generator)
-    outcome = q_outcome.repeat_interleave(s, 1)[..., None]
-    samples = draws.gather(-1, outcome)[..., 0].view(batch, q, s)
-    mean, sd = do_moments(scm, q_cause, q_value, q_outcome)
+    queries = _sample_queries(config, scm, generator)
+    q_cause, q_outcome, q_value, q_hot, draws, samples, revealed, mean, sd = queries
+    s = config.samples
 
     # Standardise by the observed cells of the observational rows.
     weight = (observed & ~is_int[..., None]).float()
@@ -401,6 +498,8 @@ def sample_tasks(
     o_centre, o_scale = centre.gather(-1, q_outcome), scale.gather(-1, q_outcome)
     c_centre, c_scale = centre.gather(-1, q_cause), scale.gather(-1, q_cause)
     q_values = ((q_value - c_centre) / c_scale)[..., None] * q_hot
+    shown = (draws[:, ::s] - centre[:, None]) / scale[:, None] * revealed
+    q_values = q_values + shown
     return Task(
         values=_to_slots(z, scm.perm),
         intervened=_to_slots(hot, scm.perm),
@@ -408,6 +507,7 @@ def sample_tasks(
         present=_to_slots(scm.present, scm.perm),
         query_values=_to_slots(q_values, scm.perm),
         query_intervened=_to_slots(q_hot, scm.perm),
+        query_observed=_to_slots(q_hot | revealed, scm.perm),
         query_target=scm.perm.argsort(-1).gather(-1, q_outcome),
         query_samples=(samples - o_centre[..., None]) / o_scale[..., None],
         oracle_mean=(mean - o_centre) / o_scale,
@@ -416,4 +516,33 @@ def sample_tasks(
         scale=_to_slots(scale, scm.perm),
         interventional_rows=interventional,
         scm=scm,
+    )
+
+
+def repeat_tasks(task: Task, k: int) -> Task:
+    """Each task repeated k times in a row along the batch: (b * k) tasks."""
+
+    def rep(x: Tensor) -> Tensor:
+        return x.repeat_interleave(k, 0)
+
+    scm = SCM(*(rep(getattr(task.scm, f.name)) for f in fields(SCM)))
+    tensors = {
+        f.name: rep(getattr(task, f.name)) for f in fields(Task) if f.name != "scm"
+    }
+    return Task(**tensors, scm=scm)
+
+
+def append_rows(
+    task: Task, values: Tensor, intervened: Tensor, observed: Tensor
+) -> Task:
+    """The tasks with extra context rows (b, m, D), slot order and standardised."""
+    b, m, D = values.shape
+    assert intervened.shape == observed.shape == (b, m, D), (intervened.shape, b, m)
+    assert task.values.shape[0] == b and task.values.shape[2] == D
+    return replace(
+        task,
+        values=torch.cat([task.values, values * observed], 1),
+        intervened=torch.cat([task.intervened, intervened], 1),
+        observed=torch.cat([task.observed, observed], 1),
+        interventional_rows=task.interventional_rows + intervened.any(-1).sum(-1),
     )

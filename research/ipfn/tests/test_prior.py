@@ -7,6 +7,8 @@ from eval import kolmogorov_pvalue, ks_statistic, oracle_nll, uniformity_pvalue
 from prior import (
     PriorConfig,
     Task,
+    _random_present,
+    do_joint,
     do_moments,
     observational_covariance,
     sample_scms,
@@ -114,3 +116,43 @@ def test_oracle_nll_is_the_gaussian_entropy_on_average() -> None:
     task = sample_tasks(config, 64, torch.Generator().manual_seed(6), rows=16)
     entropy = 0.5 * (1 + torch.log(2 * torch.pi * task.oracle_sd**2))
     assert torch.allclose(oracle_nll(task), entropy, atol=0.06)
+
+
+def test_do_joint_matches_do_moments() -> None:
+    """The joint's outcome marginal is the separately derived do-distribution."""
+    config = replace(CONFIG, confounded_prob=0.5)
+    scm = sample_scms(config, 128, torch.Generator().manual_seed(7))
+    generator = torch.Generator().manual_seed(8)
+    cause = _random_present(scm, (128, 6), generator)
+    outcome = _random_present(scm, (128, 6), generator, avoid=cause)
+    value = torch.randn(128, 6, generator=generator)
+    mean, cov = do_joint(scm, cause, value)
+    expected_mean, expected_sd = do_moments(scm, cause, value, outcome)
+    got_mean = mean.gather(-1, outcome[..., None])[..., 0]
+    got_var = cov.diagonal(dim1=-2, dim2=-1).gather(-1, outcome[..., None])[..., 0]
+    assert torch.allclose(got_mean.float(), expected_mean, atol=1e-4)
+    assert torch.allclose(got_var.sqrt().float(), expected_sd, atol=1e-4)
+
+
+def test_revealed_queries_have_exact_conditional_oracle() -> None:
+    """Outcomes standardised by the conditional oracle are N(0, 1)."""
+    config = replace(CONFIG, query_reveal=1.0, queries=64, confounded_prob=0.5)
+    task = sample_tasks(config, 512, torch.Generator().manual_seed(9), rows=40)
+    revealed = task.query_observed & ~task.query_intervened
+    assert bool(revealed.any()) and not bool(revealed.all(-1).any())
+    target = torch.nn.functional.one_hot(task.query_target, CONFIG.max_vars).bool()
+    assert not bool((revealed & target).any())
+    assert not bool((revealed & ~task.present[:, None]).any())
+    z = (task.query_samples[..., 0] - task.oracle_mean) / task.oracle_sd
+    shown = revealed.any(-1)
+    for group in (z[shown], z[~shown]):
+        assert abs(float(group.mean())) < 0.02, float(group.mean())
+        assert abs(float(group.std()) - 1) < 0.02, float(group.std())
+    # Revealing cells narrows the oracle on average.
+    unrevealed = sample_tasks(
+        replace(config, query_reveal=0.0),
+        512,
+        torch.Generator().manual_seed(9),
+        rows=40,
+    )
+    assert float(task.oracle_sd[shown].mean()) < float(unrevealed.oracle_sd.mean())

@@ -7,8 +7,10 @@ Usage, from the project root:
 Every task is drawn fresh on the training device and never reused. A checkpoint
 (model, optimiser, scaler, step, random state) is written every
 ``checkpoint_every`` steps and at the end; rerunning with the same ``--out``
-resumes from it. ``config.json`` holds every setting and the git commit, and
-``log.jsonl`` the training loss and validation.
+resumes from it. ``--init CHECKPOINT`` starts a new run from another run's
+weights (same model settings), with a fresh optimiser and schedule.
+``config.json`` holds every setting and the git commit, and ``log.jsonl`` the
+training loss and validation.
 """
 
 from __future__ import annotations
@@ -43,6 +45,10 @@ class TrainConfig:
     clip: float = 1.0
     seed: int = 0
     prior: str = "brief"
+    # share of queries that reveal some of their own row's other cells
+    query_reveal: float = 0.0
+    # checkpoint whose model weights start a new run ("" for a random start)
+    init: str = ""
     log_every: int = 100
     validate_every: int = 2000
     checkpoint_every: int = 1000
@@ -88,9 +94,18 @@ class Run:
         self.step = state["step"]
 
 
+def prior_of(config: TrainConfig) -> PriorConfig:
+    """The run's prior: the named one, with the run's query reveals."""
+    return replace(PRIORS[config.prior], query_reveal=config.query_reveal)
+
+
 def validation_sets(prior: PriorConfig, device: torch.device) -> dict[str, Task]:
-    """Fixed held-out tasks: context size x (observational, half interventional)."""
-    config = replace(prior, queries=32, samples=4)
+    """Fixed held-out tasks: context size x (observational, half interventional).
+
+    When the prior reveals query cells, two more sets have every query reveal
+    some of its row (scored against the conditional oracle).
+    """
+    config = replace(prior, queries=32, samples=4, query_reveal=0.0)
     generator = torch.Generator(device).manual_seed(10_000)
     sets = {}
     for rows in VALIDATION_ROWS:
@@ -99,6 +114,12 @@ def validation_sets(prior: PriorConfig, device: torch.device) -> dict[str, Task]
             count = torch.full((256,), k, device=device)
             task = sample_tasks(config, 256, generator, device, rows, count)
             sets[f"{name}/{rows}"] = task
+    if prior.query_reveal > 0:
+        revealing = replace(prior, queries=32, samples=1, query_reveal=1.0)
+        for rows in (64, 200):
+            count = torch.full((256,), rows // 2, device=device)
+            task = sample_tasks(revealing, 256, generator, device, rows, count)
+            sets[f"revealed/{rows}"] = task
     return sets
 
 
@@ -142,7 +163,7 @@ def _git_commit() -> str:
 
 def build(model_config: ModelConfig, config: TrainConfig, device: torch.device) -> Run:
     """A fresh run: bin borders from prior samples, model, optimiser, random state."""
-    prior = PRIORS[config.prior]
+    prior = prior_of(config)
     border_generator = torch.Generator(device).manual_seed(config.seed + 1)
     border_tasks = replace(prior, queries=32, samples=1)
     sample = sample_tasks(border_tasks, 2048, border_generator, device, rows=16)
@@ -166,6 +187,18 @@ def build(model_config: ModelConfig, config: TrainConfig, device: torch.device) 
     )
 
 
+def _start(run: Run, checkpoint: Path, init: str) -> None:
+    """Resume from ``checkpoint`` if it exists, else copy weights from ``init``."""
+    if checkpoint.exists():
+        run.load(checkpoint)
+    elif init:
+        device = next(run.model.parameters()).device
+        state = torch.load(init, map_location=device, weights_only=False)
+        saved = state["settings"]["model"]
+        assert saved == run.settings["model"], "--init has other model settings"
+        run.model.load_state_dict(state["model"])
+
+
 def train(
     model_config: ModelConfig, config: TrainConfig, out: Path, device: torch.device
 ) -> InterventionalPFN:
@@ -173,10 +206,9 @@ def train(
     out.mkdir(parents=True, exist_ok=True)
     run = build(model_config, config, device)
     checkpoint = out / "checkpoint.pt"
-    if checkpoint.exists():
-        run.load(checkpoint)
+    _start(run, checkpoint, config.init)
     (out / "config.json").write_text(json.dumps(run.settings, indent=2))
-    prior = PRIORS[config.prior]
+    prior = prior_of(config)
     sets = validation_sets(prior, device)
     model, optimiser, scaler = run.model, run.optimiser, run.scaler
     params = sum(p.numel() for p in model.parameters())

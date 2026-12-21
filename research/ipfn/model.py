@@ -2,7 +2,9 @@
 
 Each row is one token. Its input is five features per variable slot: value,
 intervention flag, observed flag, present flag (the slot holds a variable in this
-task) and target flag (the variable a query asks about; zero on context rows).
+task) and target flag (the variable a query asks about; zero on context rows). A
+query row shows its do-value and, optionally, some of its own other cells, so the
+model can also give in-row conditionals p(X_o | do(X_c = v), X_S, context).
 
 Every token attends to the context rows only, so context rows see each other and
 query rows see the context but not each other. There is no positional encoding:
@@ -72,6 +74,22 @@ class BarDistribution(nn.Module):
         out = torch.where(y < borders[1], left, inner)
         return torch.where(y >= borders[-2], right, out)
 
+    def sample(self, logits: Tensor, generator: torch.Generator) -> Tensor:
+        """One draw per distribution in logits (..., K), matching ``log_prob``."""
+        probs = torch.softmax(logits.float(), -1)
+        flat = probs.reshape(-1, self.bins)
+        index = torch.multinomial(flat, 1, generator=generator)[:, 0]
+        index = index.view(probs.shape[:-1])
+        borders, width = self.borders, self.borders.diff()
+        device = logits.device
+        unit = torch.rand(index.shape, generator=generator, device=device)
+        normal = torch.randn(index.shape, generator=generator, device=device).abs()
+        inner = borders[index] + unit * width[index]
+        left = borders[1] - normal * width[0] * TAIL
+        right = borders[-2] + normal * width[-1] * TAIL
+        out = torch.where(index == 0, left, inner)
+        return torch.where(index == self.bins - 1, right, out)
+
 
 def _half_normal(distance: Tensor, scale: Tensor) -> Tensor:
     """Log density of a half-normal at distance >= 0 (clamped for the unused side)."""
@@ -126,7 +144,7 @@ class InterventionalPFN(nn.Module):
         queries = rows(
             task.query_values,
             task.query_intervened,
-            task.query_intervened,  # only the do-value is observed in a query
+            task.query_observed,
             task.present,
             target,
         )
