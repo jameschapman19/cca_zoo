@@ -235,17 +235,19 @@ def main() -> None:
     parser.add_argument("--tasks", type=int, default=Exp2Config.tasks)
     parser.add_argument("--plot", action="store_true")
     parser.add_argument("--title", default="Choosing experiments by expected gain")
+    parser.add_argument("--out", type=Path, default=OUT, help="results folder")
     args = parser.parse_args()
     config = replace(Exp2Config(), tasks=args.tasks)
-    OUT.mkdir(parents=True, exist_ok=True)
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
     if args.plot:
-        shards = [json.loads(p.read_text()) for p in sorted(OUT.glob("exp2_*_*.json"))]
+        shards = [json.loads(p.read_text()) for p in sorted(out.glob("exp2_*_*.json"))]
         summary = summarise(shards)
         record = {"config": shards[0]["config"], "shards": len(shards),
                   "commits": sorted({s["commit"] for s in shards}),
                   "summary": summary}  # fmt: skip
-        (OUT / "exp2.json").write_text(json.dumps(record, indent=1))
-        plot(summary, config.budget, args.title, OUT / "exp2.png")
+        (out / "exp2.json").write_text(json.dumps(record, indent=1))
+        plot(summary, config.budget, args.title, out / "exp2.png")
         return
     result = run(args.checkpoint, config, args.panel, args.shard, args.shards)
     record = {
@@ -257,7 +259,7 @@ def main() -> None:
         "commit": _git_commit(),
         "result": result,
     }
-    path = OUT / f"exp2_{args.panel}_{args.shard}.json"
+    path = out / f"exp2_{args.panel}_{args.shard}.json"
     path.write_text(json.dumps(record))
 
 
