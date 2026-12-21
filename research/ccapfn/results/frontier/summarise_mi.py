@@ -16,8 +16,9 @@ import numpy as np
 HERE = Path(__file__).parent / "mi"
 KINDS = {"linear": "#2F6DB5", "monotone": "#2E8B57", "flow": "#B4541A"}
 LABELS = {  # estimator: label, in plot order
-    "tabjoint_x4": "TabJoint, 4 passes",
-    "tabjoint": "TabJoint",
+    "clusters_x4": "cluster head, 4 passes",
+    "clusters": "cluster head",
+    "tabjoint_x4": "first TabJoint, 4 passes",
     "kernel": "our kernel head (own body)",
     "causal": "our anchored head (own body)",
     "tabpfn_kernel": "TabPFN marginals + kernel",

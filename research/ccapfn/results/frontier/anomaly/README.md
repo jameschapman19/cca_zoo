@@ -16,3 +16,21 @@ TabJoint pass: median AUROC 0.652 in 1.7 s per task (0.649 as a four-pass
 ensemble), below both own-body heads (0.677 kernel, 0.664 anchored) and the
 chain. Its better densities on real tables do not carry over to ranking
 contextual swaps, which needs further work before anomaly ranking is claimed.
+
+## Third pass: the cluster head
+
+Median AUROC across tables is a poor summary here: the median table differs
+between scorers. Paired by table, the cluster head (four passes) is 0.008
+ahead of the own-body kernel head on average and ahead on 15 of 23 tables,
+0.005 ahead of the first TabJoint, and ahead of the copula on 20. Against
+chained TabPFN it is 0.018 behind on average (median 0.014) and ahead on only
+2 of 23 tables; averaging the chain over 8 orders changes its AUROC by under
+0.003, though its flagged lists still change with the order (median Jaccard
+0.79). Medians across tables: cluster head 0.646, first TabJoint 0.649,
+kernel head 0.677, chain 0.698.
+
+Its much better densities barely move anomaly ranking. Two explanations fit
+and neither is tested: the heavy tails that help likelihood also forgive rows
+that sit off a relation, which is exactly what a swapped cell does; and a
+whole-row density mixes how rare each value is with how badly the values fit
+together, while the chain's conditionals score the fit directly.

@@ -15,3 +15,8 @@ about 38 s per task, against 0.03 s for the kernel head.
 
 TabJoint pass: pooled error 0.144 (0.141 as a four-pass ensemble), with the
 same low bias as the other density plug-ins.
+
+Cluster-head pass: pooled error 0.139 (0.137 as a four-pass ensemble), against
+0.141 for the chain and 0.125 for the nonparanormal. It shares the downward
+bias of every posterior-predictive plug-in, and like every joint it gives the
+same answer in both directions.

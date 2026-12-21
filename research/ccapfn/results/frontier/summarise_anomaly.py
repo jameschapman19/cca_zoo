@@ -14,8 +14,9 @@ import matplotlib.pyplot as plt
 
 HERE = Path(__file__).parent / "anomaly"
 LABELS = {
-    "tabjoint_x4": "TabJoint, 4 passes",
-    "tabjoint": "TabJoint",
+    "clusters_x4": "cluster head, 4 passes",
+    "clusters": "cluster head",
+    "tabjoint_x4": "first TabJoint, 4 passes",
     "kernel": "kernel head (own body)",
     "causal": "anchored head (own body)",
     "tabpfn_kernel": "TabPFN marginals + kernel",
@@ -100,7 +101,7 @@ def plot(result: dict) -> None:
     for name, label in LABELS.items():
         if name in points:
             p = points[name]
-            colour = BLUE if name.startswith("tabjoint") else GREY
+            colour = BLUE if name.startswith("clusters") else GREY
             at = (p["seconds"], p["auroc"])
             left.scatter(*at, s=64, color=colour, edgecolor="white", lw=2, zorder=3)
             left.annotate(label, at, xytext=(7, -3), **NOTE)

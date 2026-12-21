@@ -1,12 +1,16 @@
 {
  "points": {
+  "clusters_x4": {
+   "auroc": 0.6461747491638796,
+   "seconds": 6.232018388
+  },
+  "clusters": {
+   "auroc": 0.6477006688963212,
+   "seconds": 1.5604100715000015
+  },
   "tabjoint_x4": {
    "auroc": 0.6489548494983277,
    "seconds": 6.7246449880000085
-  },
-  "tabjoint": {
-   "auroc": 0.6516513377926422,
-   "seconds": 1.6796201446250052
   },
   "kernel": {
    "auroc": 0.6772784280936455,
@@ -50,6 +54,10 @@
    "jaccard": 0.8531141763187785,
    "spearman": 0.991284910121636
   },
+  "QSAR_fish_toxicity": {
+   "jaccard": 0.8014113317045393,
+   "spearman": 0.9781736509049143
+  },
   "abalone": {
    "jaccard": 0.8436609768969384,
    "spearman": 0.9926732203399354
@@ -62,42 +70,6 @@
    "jaccard": 0.7921942814601542,
    "spearman": 0.9881064024284323
   },
-  "forest_fires": {
-   "jaccard": 0.6065627938543029,
-   "spearman": 0.959754142415721
-  },
-  "geographical_origin_of_music": {
-   "jaccard": 0.8415909383389371,
-   "spearman": 0.9936762636718109
-  },
-  "kings_county": {
-   "jaccard": 0.7755170612594258,
-   "spearman": 0.974424312526567
-  },
-  "naval_propulsion_plant": {
-   "jaccard": 0.8878901464800479,
-   "spearman": 0.9477560041526336
-  },
-  "pumadyn32nh": {
-   "jaccard": 0.7593199279120361,
-   "spearman": 0.9600016949265113
-  },
-  "sarcos": {
-   "jaccard": 0.7115030727525952,
-   "spearman": 0.9692910066203037
-  },
-  "video_transcoding": {
-   "jaccard": 0.7841269657771537,
-   "spearman": 0.9717323681661378
-  },
-  "white_wine": {
-   "jaccard": 0.8141418264681464,
-   "spearman": 0.9861613816550451
-  },
-  "QSAR_fish_toxicity": {
-   "jaccard": 0.8014113317045393,
-   "spearman": 0.9781736509049143
-  },
   "diamonds": {
    "jaccard": 0.9289705345739827,
    "spearman": 0.9852168560760879
@@ -105,6 +77,14 @@
   "fifa": {
    "jaccard": 0.8068197842494431,
    "spearman": 0.9819631080788346
+  },
+  "forest_fires": {
+   "jaccard": 0.6065627938543029,
+   "spearman": 0.959754142415721
+  },
+  "geographical_origin_of_music": {
+   "jaccard": 0.8415909383389371,
+   "spearman": 0.9936762636718109
   },
   "grid_stability": {
    "jaccard": 0.7135970242904973,
@@ -114,17 +94,33 @@
    "jaccard": 0.6923310847432814,
    "spearman": 0.9198530720958128
   },
+  "kings_county": {
+   "jaccard": 0.7755170612594258,
+   "spearman": 0.974424312526567
+  },
   "miami_housing": {
    "jaccard": 0.7696141390785984,
    "spearman": 0.9482183442139014
+  },
+  "naval_propulsion_plant": {
+   "jaccard": 0.8878901464800479,
+   "spearman": 0.9477560041526336
   },
   "physiochemical_protein": {
    "jaccard": 0.8803639051946942,
    "spearman": 0.9884399785266732
   },
+  "pumadyn32nh": {
+   "jaccard": 0.7593199279120361,
+   "spearman": 0.9600016949265113
+  },
   "red_wine": {
    "jaccard": 0.8241505577867656,
    "spearman": 0.9844761335954614
+  },
+  "sarcos": {
+   "jaccard": 0.7115030727525952,
+   "spearman": 0.9692910066203037
   },
   "space_ga": {
    "jaccard": 0.8187333204431815,
@@ -134,9 +130,17 @@
    "jaccard": 0.658485325059873,
    "spearman": 0.9751447393159597
   },
+  "video_transcoding": {
+   "jaccard": 0.7841269657771537,
+   "spearman": 0.9717323681661378
+  },
   "wave_energy": {
    "jaccard": 0.7374804187181722,
    "spearman": 0.9661404390306705
+  },
+  "white_wine": {
+   "jaccard": 0.8141418264681464,
+   "spearman": 0.9861613816550451
   }
  },
  "median jaccard": 0.7946977841393015,

@@ -181,3 +181,25 @@ is a tie at about 0.14, because every posterior-predictive plug-in shares the
 same downward bias. If all three hold, the paper's claim is imputation at
 refit's accuracy for a small fraction of its cost, with one answer instead of
 one per order; anomaly ranking stays an open weakness.
+
+**Verdict (21 December).**
+
+1. **Imputation: passes on its first and third parts, fails on the second
+   once refit is measured properly.** The four-pass cluster head leads the
+   copula by 0.313 at 256 context and 256 held-out rows, 0.07 above the
+   second pass's TabJoint, and its cost stays at 5 s per task across
+   workloads. The refit reference of 0.27 was a flawed projection. Measured on
+   the same tasks at 16 held-out rows, refit leads by 0.366 against 0.249 for
+   the cluster head and 0.208 for the first TabJoint: a quarter of the gap is
+   closed, not half.
+2. **Anomaly ranking: fails.** Median AUROC 0.646 against the 0.677 required.
+   Paired by table it is slightly ahead of the kernel head (+0.008, 15 of 23
+   tables), but the chain is ahead on 21 of 23 tables.
+3. **Mutual information: passes narrowly.** Pooled error 0.137 against the
+   chain's 0.141; the nonparanormal's 0.125 is still best.
+
+**Against the chain in several column orders**, the competitor this pass was
+set up to test, the joint wins imputation decisively at matched compute
+(0.249 against 0.057) and loses anomaly ranking (0.018 AUROC on average).
+Refitting TabPFN per missing cell remains more accurate than the joint by
+0.12 nats per cell, at 35 to 550 times its cost.
