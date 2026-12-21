@@ -191,3 +191,79 @@ NLL above the oracle at 200 rows, nats:
   data may be that shortcut. Scoring the widened-prior checkpoint on widened tasks
   would show how much.
 
+
+## Milestone 4: what's already done, and what's new
+
+Searched December 2026. I read abstracts and summaries, not full papers, so details
+below marked "abstract" are as stated there and no further.
+
+**Close prior work, by hypothesis.**
+
+| Work | Interventional rows in context | Predicts an interventional distribution | Chooses interventions | Drift |
+|---|---|---|---|---|
+| AVICI (Lorch et al., NeurIPS 2022, 2205.12934) | yes | no: a posterior over graphs | no | no |
+| ABCI (Toth et al., NeurIPS 2022, 2206.02063) | yes | yes, for a target query | yes: EIG about the query | no |
+| CAASL (Annadani et al., NeurIPS 2024, 2405.16718) | yes | no: graph | yes: RL policy, reward ≈ EIG about the graph | no |
+| Do-PFN (Robertson et al., NeurIPS 2025, 2506.06039) | no: observational context | yes | no | no |
+| CausalPFN (2506.07918), CausalFM (2506.10914) | no | effects (CATE) | no | no |
+| MACE-TNP (Dhir et al., NeurIPS 2025, 2507.05526) | not stated (abstract) | yes, model-averaged | no | no |
+| ALINE (Huang et al., NeurIPS 2025, 2506.07259) | not causal | — | yes: RL, reward = self-estimated info gain | no |
+| ACE (Cooper & Velasquez 2026, 2602.02451) | yes | no | yes: DPO over candidate interventions | no |
+| **CIDER-FM** (Gao et al., NeurIPS 2026, 2609.39523) | **yes** | **yes** | no | no |
+| Nagler & Rügamer 2025 (2505.11325) | not causal | — | — | uses PFN resampling; notes PFNs are only approximately martingales |
+| Chlon et al. 2025 (2507.11768) | not causal | — | — | positional encodings cause order dependence; without them it nearly vanishes |
+| Kim et al. 2026, "From Drift to Coherence" (2606.17832) | not causal | — | — | **measures drift and fine-tunes it away** (LLMs, multiple choice) |
+| Cho & Lee 2026 (2612.26212), Cho et al. 2026 (2612.26240) | not causal | — | — | repair drift at inference for frozen TabPFN and LLMs |
+
+**H1, interventional rows close the gap: already done.** CIDER-FM is a PFN-style
+causal foundation model that takes an observational dataset plus interventional
+datasets and predicts the target's conditional interventional distribution. Its
+abstract reports exactly our Exp 1 finding: experimental context beats
+observational data alone. AVICI used interventional rows for structure learning
+in 2022. So Exp 1 is a replication on a small, exactly solvable prior. What it adds
+is modest: an exact oracle and known-graph floor, the observation that a calibrated
+PFN stays flat where PC gets confidently worse under confounding, and milestone 1's
+finding that tight weight and noise bounds leak edge direction.
+
+**H2, active choice by EIG: the parts exist separately.**
+- ABCI chooses interventions by EIG about a target causal query, the same objective
+  as Exp 2. But it does full Bayesian inference over graphs and Gaussian-process
+  mechanisms at every step, and models fully observed SCMs.
+- CAASL, ACE and ALINE amortise the *choice* with a policy trained by RL or
+  preference learning. CAASL targets the graph; ALINE isn't causal.
+
+I found no work that does what Exp 2 specifies: greedy EIG about an interventional
+query, computed from the PFN's own imagined updates, with no separate policy and
+with hidden confounders in the prior. That is "ABCI with the posterior amortised by
+a PFN". It is new as a combination, and cheap, but incremental.
+
+**H3, a drift penalty: the training-time penalty exists for LLMs, the link to
+active design doesn't.**
+- Kim et al. (2026) measure drift under predictive resampling and fine-tune LLMs
+  with a self-consistency loss that removes it, without losing accuracy.
+- Cho and Lee (Dec 2026) repair drift in a frozen TabPFN at inference.
+- Nobody I found penalises drift *while pretraining a PFN*, or tests whether
+  coherence makes self-imagined EIG choose better experiments.
+
+That last link is the most original claim in the brief, and the paper should be
+built around it.
+
+**Two risks the literature raises.**
+1. **H3 may have little room.** Chlon et al. find that order dependence comes from
+   positional encodings. Our model has none and is permutation-invariant over rows,
+   by construction and test. That removes order effects but not drift: the
+   martingale condition, E over imagined y of p(· | D + y) = p(· | D), is a
+   separate requirement that permutation invariance doesn't imply. So drift should
+   be measured on the milestone 2 checkpoint before Exp 3 is trained. If it is
+   already near zero, Exp 3 can only show a null result.
+2. **The novelty depends on CIDER-FM's details.** If its full paper also selects
+   experiments, the H2 gap closes. Its abstract says nothing about selection.
+
+**What this changes in the plan.**
+- Exp 2 should add two reference policies alongside random choice. "Intervene on
+  the target's parents" is what ACE's learned policy converged to. Exact EIG under
+  the known-graph NIG model gives an upper reference on unconfounded graphs.
+- Measure drift on the existing checkpoint first. It is a cheap CPU check that
+  decides whether Exp 3 is worth GPU time.
+- Frame the contribution as H3 → H2: coherence as a precondition for self-imagined
+  experimental design, with Exp 1 as a sanity check rather than a result.
