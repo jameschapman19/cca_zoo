@@ -176,6 +176,17 @@ def summarise(shards: list[dict]) -> dict:
     for panel in PANELS:
         parts = [s["result"] for s in shards if s["panel"] == panel]
         summary[panel] = {}
+
+        def excess_of(policy: str) -> torch.Tensor:
+            return torch.tensor([r for p in parts for r in p[policy]["excess"]])
+
+        # Paired over tasks: every policy starts from the same tasks.
+        for other in ("random", "direct"):
+            gap = excess_of("active") - excess_of(other)
+            summary[panel][f"active_minus_{other}"] = {
+                "mean": [round(float(x), 4) for x in gap.mean(0)],
+                "se": [round(float(x), 4) for x in gap.std(0) / len(gap) ** 0.5],
+            }
         for policy in POLICIES:
             excess = torch.tensor([r for p in parts for r in p[policy]["excess"]])
             choices = torch.tensor([r for p in parts for r in p[policy]["choices"]])

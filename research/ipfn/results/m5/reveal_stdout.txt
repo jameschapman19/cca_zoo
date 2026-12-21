@@ -8,3 +8,10 @@
 {"step": 6000, "loss": 1.3129, "minutes": 22.49}
 {"step": 7000, "loss": 1.3101, "minutes": 25.54}
 {"step": 8000, "loss": 1.3136, "minutes": 28.48}
+{"step": 9000, "loss": 1.3082, "minutes": 31.73}
+{"step": 10000, "loss": 1.3087, "minutes": 35.29}
+{"step": 10000, "minutes": 35.29, "validation": {"observational/32": {"nll": 1.5342, "excess_unconfounded": 0.2305, "excess_confounded": 0.3174}, "mixed/32": {"nll": 1.4744, "excess_unconfounded": 0.1541, "excess_confounded": 0.1892}, "observational/64": {"nll": 1.5276, "excess_unconfounded": 0.1893, "excess_confounded": 0.2754}, "mixed/64": {"nll": 1.3947, "excess_unconfounded": 0.076, "excess_confounded": 0.1158}, "observational/128": {"nll": 1.4987, "excess_unconfounded": 0.1922, "excess_confounded": 0.267}, "mixed/128": {"nll": 1.3382, "excess_unconfounded": 0.0507, "excess_confounded": 0.0668}, "observational/200": {"nll": 1.4837, "excess_unconfounded": 0.1712, "excess_confounded": 0.2702}, "mixed/200": {"nll": 1.3299, "excess_unconfounded": 0.0388, "excess_confounded": 0.0673}, "revealed/64": {"nll": 1.2027, "excess_unconfounded": 0.1992, "excess_confounded": 0.3875}, "revealed/200": {"nll": 1.1422, "excess_unconfounded": 0.1361, "excess_confounded": 0.2809}}}
+{"step": 11000, "loss": 1.3034, "minutes": 38.75}
+{"step": 12000, "loss": 1.3065, "minutes": 42.04}
+{"step": 13000, "loss": 1.3065, "minutes": 45.53}
+{"step": 14000, "loss": 1.3001, "minutes": 49.01}
