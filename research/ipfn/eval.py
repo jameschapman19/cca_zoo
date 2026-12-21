@@ -437,11 +437,16 @@ def expected_information_gain(
     values: Tensor,
     imagined: int,
     generator: torch.Generator,
+    form: str = "kl",
 ) -> Tensor:
     """(b, C) EIG of candidate interventions about each task's queries.
 
-    EIG(do(X_j = v)) = mean over M imagined rows r_m, and over the task's
-    queries, of KL(p(y | D + r_m) || p(y | D)).
+    With ``form="kl"`` (the brief's), EIG(do(X_j = v)) = mean over M imagined
+    rows r_m, and over the task's queries, of KL(p(y | D + r_m) || p(y | D)).
+    With ``form="entropy"`` it is H(p(y | D)) - mean_m H(p(y | D + r_m)), the
+    expected gain in the model's own log score. The two agree when the model is
+    coherent, mean_m p(y | D + r_m) = p(y | D); otherwise they differ by
+    sum_k (mean_m p_mk - p_0k) * (-log density of p_0 in bin k).
 
     Args:
         model: the PFN.
@@ -450,16 +455,22 @@ def expected_information_gain(
         values: (b, C) candidate do-values, standardised.
         imagined: M, imagined rows per candidate.
         generator: random source.
+        form: "kl" or "entropy".
     """
     b, c = slots.shape
     assert values.shape == (b, c), values.shape
+    assert form in ("kl", "entropy"), form
     assert bool(task.present.gather(-1, slots).all()), "candidate on an absent slot"
-    base = torch.softmax(model(task), -1)
+    base = model(task)
     q, k = base.shape[1:]
     many = repeat_tasks(task, c * imagined)
     slot = slots.repeat_interleave(imagined, 1).reshape(-1)
     value = values.repeat_interleave(imagined, 1).reshape(-1)
     row, intervened, observed = imagine_rows(model, many, slot, value, generator)
     grown = append_rows(many, row[:, None], intervened[:, None], observed[:, None])
-    updated = torch.softmax(model(grown), -1).view(b, c, imagined, q, k)
-    return bar_kl(updated, base[:, None, None]).mean((2, 3))
+    updated = model(grown).view(b, c, imagined, q, k)
+    if form == "entropy":
+        after = model.bar.entropy(updated).mean((2, 3))
+        return model.bar.entropy(base).mean(-1)[:, None] - after
+    p0, pm = torch.softmax(base, -1), torch.softmax(updated, -1)
+    return bar_kl(pm, p0[:, None, None]).mean((2, 3))

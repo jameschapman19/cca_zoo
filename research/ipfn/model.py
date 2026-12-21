@@ -91,6 +91,21 @@ class BarDistribution(nn.Module):
         variance = (probs * second).sum(-1) - first**2
         return first, variance.clamp(min=0).sqrt()
 
+    def entropy(self, logits: Tensor) -> Tensor:
+        """Differential entropy of the distributions given by logits (..., K).
+
+        An inner bin of mass p and width w adds -p log(p / w); an outer bin adds
+        -p log p plus p times its half-normal's entropy, 0.5 log(pi e s^2 / 2).
+        """
+        assert logits.shape[-1] == self.bins, (logits.shape, self.bins)
+        log_mass = log_softmax(logits.float(), -1)
+        width = self.borders.diff()
+        constant = width.log()
+        for k in (0, -1):
+            scale = width[k] * TAIL
+            constant[k] = 0.5 * torch.log(math.pi * math.e * scale**2 / 2)
+        return (log_mass.exp() * (constant - log_mass)).sum(-1)
+
     def sample(self, logits: Tensor, generator: torch.Generator) -> Tensor:
         """One draw per distribution in logits (..., K), matching ``log_prob``."""
         probs = torch.softmax(logits.float(), -1)

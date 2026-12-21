@@ -88,7 +88,7 @@ def test_pc_keeps_edges_it_cannot_test() -> None:
 
 
 def test_bar_moments_match_the_density() -> None:
-    """Mean and sd from the bins equal numerical integrals of the density."""
+    """Mean, sd and entropy from the bins equal numerical integrals of the density."""
     from model import BarDistribution
 
     borders = torch.tensor([-2.0, -1.0, -0.2, 0.5, 1.5, 3.0])
@@ -97,14 +97,18 @@ def test_bar_moments_match_the_density() -> None:
         3, borders.numel() - 1, generator=torch.Generator().manual_seed(0)
     )
     grid = torch.linspace(-40, 40, 400_001)
-    density = bar.log_prob(
+    log_density = bar.log_prob(
         logits[:, None].expand(3, grid.numel(), -1), grid.expand(3, -1)
-    ).exp()
+    )
+    density = log_density.exp()
     mean = torch.trapezoid(density * grid, grid)
     sd = torch.trapezoid(density * (grid - mean[:, None]) ** 2, grid).sqrt()
     got_mean, got_sd = bar.moments(logits)
     assert torch.allclose(got_mean, mean, atol=1e-3), (got_mean, mean)
     assert torch.allclose(got_sd, sd, atol=1e-3), (got_sd, sd)
+    entropy = -torch.trapezoid(density * log_density, grid)
+    got = bar.entropy(logits)
+    assert torch.allclose(got, entropy, atol=1e-3), (got, entropy)
 
 
 def test_drift_statistics_separate_noise_from_drift() -> None:
@@ -157,3 +161,7 @@ def test_imagined_rows_and_information_gain() -> None:
     gain = expected_information_gain(model, task, slots, torch.ones(4, 2), 3, generator)
     assert gain.shape == (4, 2)
     assert bool(torch.isfinite(gain).all()) and bool((gain >= 0).all())
+    gain = expected_information_gain(
+        model, task, slots, torch.ones(4, 2), 3, generator, form="entropy"
+    )
+    assert gain.shape == (4, 2) and bool(torch.isfinite(gain).all())

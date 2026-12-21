@@ -17,6 +17,9 @@ do-density. Policies:
   highest expected information gain about the target queries
   (``eval.expected_information_gain``), from rows the PFN imagines one variable
   at a time.
+- **entropy**: as active, but scoring each candidate by the expected drop in
+  the entropy of the target predictive, the model's own expected gain in log
+  score. It equals active's score when the model's updates are coherent.
 - **random**: a uniformly random candidate from the same grid.
 - **direct**: always the target's own cause, at the grid's extremes in turn. It
   is what a learner who already knew that this was the experiment to run would
@@ -52,10 +55,13 @@ from experiments.exp1 import GRID, INK, MUTED, _git_commit, backdoor_bias, load
 
 OUT = Path(__file__).resolve().parents[1] / "results" / "m5"
 PANELS = ("unconfounded", "confounded")
-POLICIES = ("active", "random", "direct")
-COLOURS = {"active": "#257de0", "random": "#7a7a7a", "direct": "#f47230"}
+POLICIES = ("active", "entropy", "random", "direct")
+CHOOSERS = {"active": "kl", "entropy": "entropy"}
+COLOURS = {"active": "#257de0", "entropy": "#1baf7a", "random": "#7a7a7a",
+           "direct": "#f47230"}  # fmt: skip
 NAMES = {
     "active": "active: highest expected information gain",
+    "entropy": "active, entropy form: largest expected drop in entropy",
     "random": "random experiment",
     "direct": "direct: always the target's cause, at ±3 sd",
 }
@@ -116,7 +122,7 @@ def choose(
         key = torch.rand(b, D, generator=generator).masked_fill(~task.present, -1.0)
         pick = torch.randint(0, len(grid), (b,), generator=generator)
         return key.argmax(-1), grid[pick]
-    assert policy == "active", policy
+    assert policy in CHOOSERS, policy
     # Present variables fill the first slots, so slot 0 is always present; absent
     # candidates are scored on slot 0 and then ruled out.
     slots = torch.arange(D).repeat_interleave(len(grid)).expand(b, -1)
@@ -124,7 +130,7 @@ def choose(
     values = grid.repeat(D).expand(b, -1)
     safe = torch.where(present, slots, torch.zeros_like(slots))
     gain = expected_information_gain(
-        model, task, safe, values, config.imagined, generator
+        model, task, safe, values, config.imagined, generator, CHOOSERS[policy]
     )
     best = gain.masked_fill(~present, -torch.inf).argmax(-1)
     rows = torch.arange(b)
@@ -133,19 +139,24 @@ def choose(
 
 @torch.no_grad()
 def run(
-    checkpoint: Path, config: Exp2Config, panel: str, shard: int, shards: int
+    checkpoint: Path,
+    config: Exp2Config,
+    panel: str,
+    shard: int,
+    shards: int,
+    policies: tuple[str, ...],
 ) -> dict:
     """Excess NLL after each experiment, per policy, for one shard of a panel."""
     model, prior = load(checkpoint)
     tasks = panel_tasks(prior, config, panel)
     chunks = range(shard, config.tasks // config.chunk, shards)
-    out: dict = {policy: {"excess": [], "choices": []} for policy in POLICIES}
+    out: dict = {policy: {"excess": [], "choices": []} for policy in policies}
     for c in chunks:
         index = torch.arange(c * config.chunk, (c + 1) * config.chunk)
         start = take(tasks, index)
         cause = start.query_intervened[:, 0].int().argmax(-1)
         outcome = start.query_target[:, 0]
-        for policy in POLICIES:
+        for policy in policies:
             seed = config.seed + 1000 * PANELS.index(panel) + c
             world = torch.Generator().manual_seed(seed)  # the true SCMs' noise
             mind = torch.Generator().manual_seed(seed + 500)  # choices, imagination
@@ -164,7 +175,7 @@ def run(
             out[policy]["choices"].append(torch.stack(choices, 1).tolist())
             print(panel, c, policy, [round(float(e.mean()), 3) for e in excess],
                   flush=True)  # fmt: skip
-    for policy in POLICIES:
+    for policy in policies:
         for key in ("excess", "choices"):
             out[policy][key] = [row for part in out[policy][key] for row in part]
     return out
@@ -175,19 +186,23 @@ def summarise(shards: list[dict]) -> dict:
     summary: dict = {}
     for panel in PANELS:
         parts = [s["result"] for s in shards if s["panel"] == panel]
+        if not parts:
+            continue
         summary[panel] = {}
+        policies = [p for p in POLICIES if p in parts[0]]
 
         def excess_of(policy: str) -> torch.Tensor:
             return torch.tensor([r for p in parts for r in p[policy]["excess"]])
 
         # Paired over tasks: every policy starts from the same tasks.
-        for other in ("random", "direct"):
-            gap = excess_of("active") - excess_of(other)
-            summary[panel][f"active_minus_{other}"] = {
-                "mean": [round(float(x), 4) for x in gap.mean(0)],
-                "se": [round(float(x), 4) for x in gap.std(0) / len(gap) ** 0.5],
-            }
-        for policy in POLICIES:
+        for chooser in (p for p in CHOOSERS if p in policies):
+            for other in (p for p in policies if p != chooser):
+                gap = excess_of(chooser) - excess_of(other)
+                summary[panel][f"{chooser}_minus_{other}"] = {
+                    "mean": [round(float(x), 4) for x in gap.mean(0)],
+                    "se": [round(float(x), 4) for x in gap.std(0) / len(gap) ** 0.5],
+                }
+        for policy in policies:
             excess = torch.tensor([r for p in parts for r in p[policy]["excess"]])
             choices = torch.tensor([r for p in parts for r in p[policy]["choices"]])
             kinds = choices[..., 0]
@@ -206,14 +221,17 @@ def summarise(shards: list[dict]) -> dict:
 
 def plot(summary: dict, budget: int, title: str, path: Path) -> None:
     """Excess NLL against experiments run, one panel per confounding case."""
-    fig, axes = plt.subplots(1, 2, figsize=(11.5, 5), dpi=200, sharey=True)
+    panels = [p for p in PANELS if p in summary]
+    fig, axes = plt.subplots(1, len(panels), figsize=(11.5, 5), dpi=200, sharey=True)
+    axes = list(axes) if len(panels) > 1 else [axes]
     titles = {
         "unconfounded": "No hidden confounder",
         "confounded": "Hidden confounder that biases the target",
     }
     steps = list(range(budget + 1))
-    for ax, panel in zip(axes, PANELS, strict=True):
-        for policy in POLICIES:
+    policies = [p for p in POLICIES if p in summary[panels[0]]]
+    for ax, panel in zip(axes, panels, strict=True):
+        for policy in policies:
             r = summary[panel][policy]
             mean, se = torch.tensor(r["mean"]), torch.tensor(r["se"])
             ax.plot(steps, mean, color=COLOURS[policy], lw=2, marker="o", ms=4)
@@ -227,9 +245,9 @@ def plot(summary: dict, budget: int, title: str, path: Path) -> None:
         for spine in ("top", "right"):
             ax.spines[spine].set_visible(False)
     axes[0].set_ylabel("NLL above the oracle, nats per query")
-    handles = [plt.Line2D([], [], color=COLOURS[p], lw=2) for p in POLICIES]
-    axes[1].legend(handles, [NAMES[p] for p in POLICIES], frameon=False, fontsize=10)
-    axes[1].text(budget, 0.01, "0 = exact do-density (oracle)", color=MUTED,
+    handles = [plt.Line2D([], [], color=COLOURS[p], lw=2) for p in policies]
+    axes[-1].legend(handles, [NAMES[p] for p in policies], frameon=False, fontsize=10)
+    axes[-1].text(budget, 0.01, "0 = exact do-density (oracle)", color=MUTED,
                  fontsize=10, ha="right", va="bottom")  # fmt: skip
     fig.suptitle(title, x=0.01, ha="left", fontsize=13, color=INK)
     fig.tight_layout()
@@ -244,11 +262,18 @@ def main() -> None:
     parser.add_argument("--shard", type=int, default=0)
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--tasks", type=int, default=Exp2Config.tasks)
+    parser.add_argument("--imagined", type=int, default=Exp2Config.imagined)
+    parser.add_argument(
+        "--policies",
+        nargs="+",
+        choices=POLICIES,
+        default=["active", "random", "direct"],
+    )
     parser.add_argument("--plot", action="store_true")
     parser.add_argument("--title", default="Choosing experiments by expected gain")
     parser.add_argument("--out", type=Path, default=OUT, help="results folder")
     args = parser.parse_args()
-    config = replace(Exp2Config(), tasks=args.tasks)
+    config = replace(Exp2Config(), tasks=args.tasks, imagined=args.imagined)
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
     if args.plot:
@@ -260,7 +285,8 @@ def main() -> None:
         (out / "exp2.json").write_text(json.dumps(record, indent=1))
         plot(summary, config.budget, args.title, out / "exp2.png")
         return
-    result = run(args.checkpoint, config, args.panel, args.shard, args.shards)
+    policies = tuple(args.policies)
+    result = run(args.checkpoint, config, args.panel, args.shard, args.shards, policies)
     record = {
         "config": asdict(config),
         "panel": args.panel,
