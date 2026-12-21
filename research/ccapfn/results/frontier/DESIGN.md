@@ -146,3 +146,38 @@ tasks pair.
 `kernel.pt` here is the own-body kernel head with the power laws in n:
 results/kernel_vs_anchored's 70-minute kernel head, continued for 40 minutes
 (results/kernel_rates, "new").
+
+## Third pass: the cluster head (fixed before launch, 21 December)
+
+The checkpoint is `results/tabjoint_longer/low64/joint.pt`: heavy-tailed
+tilted clusters on TabPFN's body, with the low variance floor, 930 minutes of
+training. It is 0.029 nats per cell behind chained TabPFN on the median
+real table, against 0.074 for the TabJoint scored in the second pass. Labels:
+`clusters` (one pass) and `clusters_x4` (four-pass ensemble). As in the second
+pass, only the copula and the new model run; everything else pairs task by
+task with the first pass, and the copula's scores confirm the pairing.
+
+The competitor that matters is the chain run in several column orders. A
+mixture over orders is a valid joint too, so the case for one exact joint has
+to be made against it, at matched compute.
+
+**Criteria.**
+
+1. **Imputation:** at 256 context rows and 256 held-out rows, `clusters_x4`'s
+   median lead over the copula is at least 0.02 above the second pass's
+   TabJoint (0.24), closing at least half of the gap to refit (0.27). Its
+   cost per task stays flat in the workload.
+2. **Anomaly ranking:** `clusters_x4`'s median AUROC reaches the own-body
+   kernel head's 0.677. Beating the 8-order chain (0.698) would be the
+   result that matters; tying the kernel head means better densities now
+   carry over to ranking.
+3. **Mutual information:** `clusters_x4`'s pooled error is at most the
+   chain's 0.141, with no asymmetry by construction.
+
+**Expectation.** Criterion 1 passes, at about 0.26. Criterion 2 fails, at
+about 0.67: the cluster head's gains are on near-exact tables, and the swapped
+cells this benchmark plants are rarely what decides those tables. Criterion 3
+is a tie at about 0.14, because every posterior-predictive plug-in shares the
+same downward bias. If all three hold, the paper's claim is imputation at
+refit's accuracy for a small fraction of its cost, with one answer instead of
+one per order; anomaly ranking stays an open weakness.
