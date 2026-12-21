@@ -148,13 +148,14 @@ def fm_eval(E0f, E0t, E1f, E1t, X1f, X1t):
     return r1, r2
 
 
-def upper_bound(X0tr, X1tr, X0t, X1t, n_cols, n_est):
+def upper_bound(X0tr, X1tr, X0t, X1t, n_cols, n_est, model_path):
     """Columnwise TabPFN regression X0 -> each X1 column; context = all train rows (C+F). Times each column."""
     from tabpfn import TabPFNRegressor
     mses, times = [], []
     for j in range(n_cols):
         t = time.time()
-        m = TabPFNRegressor(n_estimators=n_est, device="cpu", random_state=0, inference_precision=torch.float32)
+        m = TabPFNRegressor(n_estimators=n_est, device="cpu", random_state=0, inference_precision=torch.float32,
+                              model_path=model_path)
         pred = m.fit(X0tr, X1tr[:, j]).predict(X0t)
         mses.append(float(((pred - X1t[:, j]) ** 2).mean()))
         times.append(time.time() - t)
@@ -162,7 +163,7 @@ def upper_bound(X0tr, X1tr, X0t, X1t, n_cols, n_est):
     return mses, times
 
 
-def run(regime, emb, targets, n_ctx, n_fit, n_test, seed, upper_cols, upper_est):
+def run(regime, emb, targets, n_ctx, n_fit, n_test, seed, upper_cols, upper_est, model_path):
     rng = np.random.default_rng(seed)
     X0, X1 = make_views(n_ctx + n_fit + n_test, regime, rng)
     ic, jf, jt = np.arange(n_ctx), np.arange(n_ctx, n_ctx + n_fit), np.arange(n_ctx + n_fit, n_ctx + n_fit + n_test)
@@ -231,7 +232,7 @@ if __name__ == "__main__":
     t0 = time.time()
     allres = {}
     for regime in ["linear", "nonlinear"]:
-        allres[regime] = [run(regime, emb, a.targets.split(","), a.n_ctx, a.n_fit, a.n_test, s, a.upper_cols, a.upper_est)
+        allres[regime] = [run(regime, emb, a.targets.split(","), a.n_ctx, a.n_fit, a.n_test, s, a.upper_cols, a.upper_est, a.model_path)
                           for s in range(a.seeds)]
         print(regime, "done", f"{time.time() - t0:.0f}s", flush=True)
     allres["wall_s"] = time.time() - t0
