@@ -4,6 +4,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
 import torch
 from model import BarDistribution, InterventionalPFN, ModelConfig, prior_borders
 from prior import PriorConfig, Task, append_rows, repeat_tasks, sample_tasks
@@ -62,9 +63,22 @@ def test_bar_distribution_is_a_density() -> None:
     assert bool(torch.isfinite(density).all())
 
 
-def test_training_resumes_exactly(tmp_path: Path) -> None:
+@pytest.mark.parametrize("drift_weight, rows", [(0.0, "target"), (1.0, "full")])
+def test_training_resumes_exactly(
+    tmp_path: Path, drift_weight: float, rows: str
+) -> None:
     """Four steps in one go equal two steps, a checkpoint, and two more."""
-    config = TrainConfig(steps=4, batch=4, validate_every=10_000, log_every=1, warmup=2)
+    config = TrainConfig(
+        steps=4,
+        batch=4,
+        validate_every=10_000,
+        log_every=1,
+        warmup=2,
+        drift_weight=drift_weight,
+        drift_rows=rows,
+        drift_tasks=2,
+        drift_imagined=3,
+    )
     device = torch.device("cpu")
     whole = train(SMALL, config, tmp_path / "whole", device)
     train(SMALL, replace(config, steps=2), tmp_path / "split", device)
@@ -75,6 +89,7 @@ def test_training_resumes_exactly(tmp_path: Path) -> None:
     records = [json.loads(line) for line in log.open()]
     assert [r["step"] for r in records if "loss" in r] == [1, 2, 3, 4]
     assert records[-1]["step"] == 4 and "validation" in records[-1]
+    assert all(("drift" in r) == (drift_weight > 0) for r in records if "loss" in r)
 
 
 def test_bar_samples_follow_the_density() -> None:

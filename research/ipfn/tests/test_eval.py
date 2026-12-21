@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 import numpy as np
+import pytest
 import torch
 from causallearn.search.ConstraintBased.PC import pc
 from eval import (
@@ -165,3 +166,25 @@ def test_imagined_rows_and_information_gain() -> None:
         model, task, slots, torch.ones(4, 2), 3, generator, form="entropy"
     )
     assert gain.shape == (4, 2) and bool(torch.isfinite(gain).all())
+
+
+@pytest.mark.parametrize("rows", ["target", "full"])
+def test_drift_loss_matches_drift(rows: str) -> None:
+    """The trainable drift equals the measured one on the same imagined rows."""
+    from eval import drift, drift_loss
+    from model import InterventionalPFN, ModelConfig, prior_borders
+    from prior import first_plain_query
+
+    config = replace(PriorConfig(), queries=4, samples=1, query_reveal=0.5)
+    task = sample_tasks(config, 6, torch.Generator().manual_seed(3), rows=40)
+    small = ModelConfig(d_model=32, layers=1, heads=2, ff=64, bins=20)
+    torch.manual_seed(0)
+    model = InterventionalPFN(small, prior_borders(task.query_samples, small.bins))
+    loss = drift_loss(model, task, 5, rows, torch.Generator().manual_seed(4))
+    assert loss.shape == (6,) and loss.requires_grad
+    single = first_plain_query(task)
+    assert bool((single.query_observed == single.query_intervened).all())
+    stats = drift(model, single, 5, torch.Generator().manual_seed(4), rows)
+    assert torch.allclose(loss.detach(), stats["kl"] - stats["noise"], atol=1e-6)
+    loss.sum().backward()
+    assert all(p.grad is not None for p in model.parameters())

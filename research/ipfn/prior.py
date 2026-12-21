@@ -563,6 +563,16 @@ def one_query_each(task: Task) -> Task:
     return Task(**{name: split(name, getattr(task, name)) for name in names}, scm=scm)
 
 
+def first_plain_query(task: Task) -> Task:
+    """Each task with one query: its first query that shows only the do cell."""
+    b, q = task.query_target.shape
+    plain = (task.query_observed == task.query_intervened).all(-1)
+    assert bool(plain.any(-1).all()), "a task has no query without revealed cells"
+    first = plain.int().argmax(-1)
+    index = torch.arange(b, device=first.device) * q + first
+    return take(one_query_each(task), index)
+
+
 def with_query(
     task: Task, values: Tensor, intervened: Tensor, observed: Tensor, target: Tensor
 ) -> Task:
@@ -678,4 +688,3 @@ def take(task: Task, index: Tensor) -> Task:
     scm = SCM(*(getattr(task.scm, f.name)[index] for f in fields(SCM)))
     names = [f.name for f in fields(Task) if f.name != "scm"]
     return Task(**{name: getattr(task, name)[index] for name in names}, scm=scm)
-

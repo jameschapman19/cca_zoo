@@ -19,7 +19,8 @@ Student-t densities.
 
 ``drift`` measures how far a model's predictive moves, on average, when one of
 its own predicted outcomes is added to the context: zero for a coherent
-(martingale) predictive. ``expected_information_gain`` scores candidate
+(martingale) predictive. ``drift_loss`` is the same quantity with gradients,
+for training (Exp 3). ``expected_information_gain`` scores candidate
 interventions by how much an imagined row, drawn from the model one variable at
 a time, would change the model's predictive for a set of target queries.
 """
@@ -34,7 +35,14 @@ import numpy as np
 import torch
 from causallearn.search.ConstraintBased.PC import pc
 from causallearn.utils.cit import MV_FisherZ, register_ci_test
-from prior import Task, append_rows, one_query_each, repeat_tasks, with_query
+from prior import (
+    Task,
+    append_rows,
+    first_plain_query,
+    one_query_each,
+    repeat_tasks,
+    with_query,
+)
 from scipy.special import gammaln, logsumexp
 from torch import Tensor
 from torch.nn.functional import one_hot
@@ -346,39 +354,102 @@ def drift_statistics(
     """
     n, m, k = imagined.shape
     assert base.shape == (n, k) and means.shape == (n, m), (base.shape, means.shape)
-    mixture = imagined.mean(1)
-    noise = imagined.var(1) / (2 * m * mixture.clamp(min=1e-12))
+    kl, noise = _mixture_kl(base, imagined)
     return {
-        "kl": bar_kl(mixture, base),
-        "noise": noise.sum(-1),
+        "kl": kl,
+        "noise": noise,
         "shift": (means.mean(1) - base_mean) / base_sd,
         "shift_se": means.std(1) / math.sqrt(m) / base_sd,
         "update": bar_kl(imagined, base[:, None]).mean(1),
     }
 
 
+def _mixture_kl(base: Tensor, imagined: Tensor) -> tuple[Tensor, Tensor]:
+    """KL(mean_m p_m || p0) and its Monte Carlo part, per query.
+
+    base: (n, K) masses of p0; imagined: (n, M, K) masses of the p_m.
+    """
+    m = imagined.shape[1]
+    mixture = imagined.mean(1)
+    noise = imagined.var(1) / (2 * m * mixture.clamp(min=1e-12))
+    return bar_kl(mixture, base), noise.sum(-1)
+
+
+@torch.no_grad()
+def continuations(
+    model: torch.nn.Module,
+    single: Task,
+    logits: Tensor,
+    imagined: int,
+    rows: str,
+    generator: torch.Generator,
+) -> Task:
+    """Each one-query task M times, each with one imagined row of the query added.
+
+    The query is do(X_c = v) on X_o, with predictive ``logits`` (n, K). With
+    ``rows="target"`` (the brief's) the row is (do(X_c = v), X_o = y_m, every
+    other cell missing), y_m ~ p(y | D). With ``rows="full"`` every present cell
+    is imagined one variable at a time (``imagine_rows``), as EIG does.
+    """
+    assert rows in ("target", "full"), rows
+    many = repeat_tasks(single, imagined)
+    intervened = many.query_intervened[:, 0]
+    if rows == "full":
+        slot = intervened.int().argmax(-1)
+        value = (many.query_values[:, 0] * intervened).sum(-1)
+        values, intervened, observed = imagine_rows(model, many, slot, value, generator)
+    else:
+        D = single.present.shape[1]
+        draws = model.bar.sample(logits.repeat_interleave(imagined, 0), generator)
+        target = one_hot(many.query_target[:, 0], D).bool()
+        values = many.query_values[:, 0] * intervened + draws[:, None] * target
+        observed = intervened | target
+    return append_rows(many, values[:, None], intervened[:, None], observed[:, None])
+
+
+def drift_loss(
+    model: torch.nn.Module,
+    task: Task,
+    imagined: int,
+    rows: str,
+    generator: torch.Generator,
+) -> Tensor:
+    """(b,) noise-corrected drift of each task's first plain query, with gradients.
+
+    KL(mean_m p(y | D + row_m) || p(y | D)) minus its Monte Carlo part, the
+    value a coherent model scores at this M (``drift_statistics``). Penalising
+    the uncorrected KL at small M would mostly reward ignoring new rows. The
+    imagined rows are sampled without gradients (``continuations``).
+    """
+    single = first_plain_query(task)
+    logits = model(single)[:, 0]
+    n, k = logits.shape
+    grown = continuations(model, single, logits.detach(), imagined, rows, generator)
+    updated = model(grown)[:, 0].view(n, imagined, k)
+    base = torch.softmax(logits.float(), -1)
+    kl, noise = _mixture_kl(base, torch.softmax(updated.float(), -1))
+    return kl - noise
+
+
 @torch.no_grad()
 def drift(
-    model: torch.nn.Module, task: Task, imagined: int, generator: torch.Generator
+    model: torch.nn.Module,
+    task: Task,
+    imagined: int,
+    generator: torch.Generator,
+    rows: str = "target",
 ) -> dict[str, Tensor]:
     """Drift of each query's predictive under one of its own imagined outcomes.
 
-    For a query do(X_c = v) on X_o, draw y_m ~ p(y | D), add the row
-    (do(X_c = v), X_o = y_m, every other cell missing) to the context, and
-    compare the average updated predictive with p(y | D) (``drift_statistics``).
-    Returns (b * q,) tensors.
+    For a query do(X_c = v) on X_o, imagine M rows of the query
+    (``continuations``), add each to the context, and compare the average
+    updated predictive with p(y | D) (``drift_statistics``). Returns (b * q,)
+    tensors.
     """
     single = one_query_each(task)
     logits = model(single)[:, 0]
     n, k = logits.shape
-    D = single.present.shape[1]
-    draws = model.bar.sample(logits.repeat_interleave(imagined, 0), generator)
-    many = repeat_tasks(single, imagined)
-    intervened = many.query_intervened[:, 0]
-    target = one_hot(many.query_target[:, 0], D).bool()
-    values = many.query_values[:, 0] * intervened + draws[:, None] * target
-    observed = intervened | target
-    grown = append_rows(many, values[:, None], intervened[:, None], observed[:, None])
+    grown = continuations(model, single, logits, imagined, rows, generator)
     updated = model(grown)[:, 0]
     base_mean, base_sd = model.bar.moments(logits)
     means = model.bar.moments(updated)[0].view(n, imagined)

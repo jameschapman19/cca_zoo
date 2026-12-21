@@ -11,6 +11,12 @@ resumes from it. ``--init CHECKPOINT`` starts a new run from another run's
 weights (same model settings), with a fresh optimiser and schedule.
 ``config.json`` holds every setting and the git commit, and ``log.jsonl`` the
 training loss and validation.
+
+With ``--drift-weight LAMBDA`` (Exp 3) the loss adds LAMBDA times the
+noise-corrected martingale drift of one plain query in each of the first
+``drift_tasks`` tasks (``eval.drift_loss``), from ``drift_imagined`` imagined
+rows of the kind ``drift_rows`` names. Imagined rows use their own random
+stream, so every arm of a run sees the same training tasks.
 """
 
 from __future__ import annotations
@@ -25,9 +31,9 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import torch
-from eval import oracle_nll
+from eval import drift, drift_loss, oracle_nll
 from model import InterventionalPFN, ModelConfig, prior_borders
-from prior import WIDENED, PriorConfig, Task, sample_tasks
+from prior import WIDENED, PriorConfig, Task, sample_tasks, take
 
 PRIORS = {"brief": PriorConfig(), "widened": WIDENED}
 VALIDATION_ROWS = (32, 64, 128, 200)
@@ -49,6 +55,13 @@ class TrainConfig:
     query_reveal: float = 0.0
     # checkpoint whose model weights start a new run ("" for a random start)
     init: str = ""
+    # Exp 3: weight of the drift penalty, the imagined rows' kind ("target": the
+    # do cell and the target, as in the brief; "full": every cell, as EIG
+    # imagines them), how many tasks of each batch it uses and imagined rows each
+    drift_weight: float = 0.0
+    drift_rows: str = "target"
+    drift_tasks: int = 8
+    drift_imagined: int = 8
     log_every: int = 100
     validate_every: int = 2000
     checkpoint_every: int = 1000
@@ -64,6 +77,7 @@ class Run:
     optimiser: torch.optim.Optimizer
     scaler: torch.amp.GradScaler
     generator: torch.Generator
+    imagination: torch.Generator
     settings: dict
     step: int = 0
 
@@ -74,6 +88,7 @@ class Run:
             "optimiser": self.optimiser.state_dict(),
             "scaler": self.scaler.state_dict(),
             "generator": self.generator.get_state(),
+            "imagination": self.imagination.get_state(),
             "step": self.step,
             "settings": self.settings,
         }
@@ -91,6 +106,7 @@ class Run:
         self.optimiser.load_state_dict(state["optimiser"])
         self.scaler.load_state_dict(state["scaler"])
         self.generator.set_state(state["generator"].cpu())
+        self.imagination.set_state(state["imagination"].cpu())
         self.step = state["step"]
 
 
@@ -120,15 +136,36 @@ def validation_sets(prior: PriorConfig, device: torch.device) -> dict[str, Task]
             count = torch.full((256,), rows // 2, device=device)
             task = sample_tasks(revealing, 256, generator, device, rows, count)
             sets[f"revealed/{rows}"] = task
+    plain = replace(prior, queries=2, samples=1, query_reveal=0.0)
+    for name, share in (("observational", 0.0), ("mixed", 0.5)):
+        count = torch.full((128,), 32 * (share > 0), device=device)
+        sets[f"drift/{name}/64"] = sample_tasks(
+            plain, 128, generator, device, 64, count
+        )
     return sets
 
 
 @torch.no_grad()
 def validate(model: InterventionalPFN, sets: dict[str, Task]) -> dict[str, dict]:
-    """Mean NLL and its excess over the oracle, split by confounding."""
+    """Mean NLL and its excess over the oracle, split by confounding; drift.
+
+    Drift sets report the noise-corrected drift and the size of one update, for
+    target and full imagined rows, from 16 imagined rows per query.
+    """
     model.eval()
     report = {}
     for name, task in sets.items():
+        if name.startswith("drift/"):
+            report[name] = {}
+            for rows in ("target", "full"):
+                generator = torch.Generator(task.values.device).manual_seed(20_000)
+                with _autocast(task.values.device):
+                    stats = drift(model, task, 16, generator, rows)
+                report[name][rows] = {
+                    "drift": round(float((stats["kl"] - stats["noise"]).mean()), 6),
+                    "update": round(float(stats["update"].mean()), 6),
+                }
+            continue
         with _autocast(task.values.device):
             nll = -model.log_prob(task).mean((1, 2))
         excess = nll - oracle_nll(task).mean(-1)
@@ -178,6 +215,7 @@ def build(model_config: ModelConfig, config: TrainConfig, device: torch.device) 
         optimiser=optimiser,
         scaler=torch.amp.GradScaler(enabled=device.type == "cuda"),
         generator=torch.Generator(device).manual_seed(config.seed),
+        imagination=torch.Generator(device).manual_seed(config.seed + 2),
         settings={
             "model": asdict(model_config),
             "train": asdict(config),
@@ -199,6 +237,31 @@ def _start(run: Run, checkpoint: Path, init: str) -> None:
         run.model.load_state_dict(state["model"])
 
 
+def _update(run: Run, loss: torch.Tensor, clip: float) -> None:
+    """One optimiser step on a finite loss, with gradient clipping."""
+    assert torch.isfinite(loss), f"loss {float(loss)} at step {run.step}"
+    run.optimiser.zero_grad(set_to_none=True)
+    run.scaler.scale(loss).backward()
+    run.scaler.unscale_(run.optimiser)
+    torch.nn.utils.clip_grad_norm_(run.model.parameters(), clip)
+    run.scaler.step(run.optimiser)
+    run.scaler.update()
+    run.step += 1
+
+
+def _losses(
+    model: InterventionalPFN, task: Task, config: TrainConfig, run: Run
+) -> tuple[torch.Tensor, torch.Tensor | None]:
+    """The batch's NLL, and the drift penalty on its first tasks if the run has one."""
+    nll = -model.log_prob(task).mean()
+    if config.drift_weight == 0:
+        return nll, None
+    first = take(task, torch.arange(config.drift_tasks, device=task.values.device))
+    imagined, rows = config.drift_imagined, config.drift_rows
+    penalty = drift_loss(model, first, imagined, rows, run.imagination).mean()
+    return nll, penalty
+
+
 def train(
     model_config: ModelConfig, config: TrainConfig, out: Path, device: torch.device
 ) -> InterventionalPFN:
@@ -210,7 +273,7 @@ def train(
     (out / "config.json").write_text(json.dumps(run.settings, indent=2))
     prior = prior_of(config)
     sets = validation_sets(prior, device)
-    model, optimiser, scaler = run.model, run.optimiser, run.scaler
+    model, optimiser = run.model, run.optimiser
     params = sum(p.numel() for p in model.parameters())
     print(f"{params / 1e6:.2f}M parameters, starting at step {run.step}", flush=True)
 
@@ -220,28 +283,34 @@ def train(
         with (out / "log.jsonl").open("a") as file:
             file.write(line + "\n")
 
-    start, losses = time.time(), []
+    assert config.drift_rows in ("target", "full"), config.drift_rows
+    assert config.drift_weight == 0 or config.drift_tasks <= config.batch, (
+        config.drift_tasks,
+        config.batch,
+    )
+    start, losses, drifts = time.time(), [], []
     model.train()
     while run.step < config.steps and (time.time() - start) / 60 < config.minutes:
         task = sample_tasks(prior, config.batch, run.generator, device)
         for group in optimiser.param_groups:
             group["lr"] = _learning_rate(config, run.step)
         with _autocast(device):
-            loss = -model.log_prob(task).mean()
-        assert torch.isfinite(loss), f"loss {float(loss)} at step {run.step}"
-        optimiser.zero_grad(set_to_none=True)
-        scaler.scale(loss).backward()
-        scaler.unscale_(optimiser)
-        torch.nn.utils.clip_grad_norm_(model.parameters(), config.clip)
-        scaler.step(optimiser)
-        scaler.update()
-        run.step += 1
-        losses.append(loss.detach())
+            nll, penalty = _losses(model, task, config, run)
+        loss = nll if penalty is None else nll + config.drift_weight * penalty
+        if penalty is not None:
+            drifts.append(penalty.detach())
+        _update(run, loss, config.clip)
+        losses.append(nll.detach())
         minutes = round((time.time() - start) / 60, 2)
         if run.step % config.log_every == 0:
-            mean = round(float(torch.stack(losses).mean()), 4)
-            log({"step": run.step, "loss": mean, "minutes": minutes})
-            losses = []
+            record = {
+                "step": run.step,
+                "loss": round(float(torch.stack(losses).mean()), 4),
+            }
+            if drifts:
+                record["drift"] = round(float(torch.stack(drifts).mean()), 6)
+            log({**record, "minutes": minutes})
+            losses, drifts = [], []
         if run.step % config.validate_every == 0:
             log(
                 {
