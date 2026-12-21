@@ -671,3 +671,11 @@ def run_experiment(
     intervened = one_hot(slot, D).bool()[:, None]
     values = torch.where(intervened, value[:, None, None], values)
     return values, intervened, task.present[:, None].clone()
+
+
+def take(task: Task, index: Tensor) -> Task:
+    """The tasks at ``index`` (a long tensor over the batch)."""
+    scm = SCM(*(getattr(task.scm, f.name)[index] for f in fields(SCM)))
+    names = [f.name for f in fields(Task) if f.name != "scm"]
+    return Task(**{name: getattr(task, name)[index] for name in names}, scm=scm)
+
