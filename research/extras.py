@@ -11,6 +11,7 @@ import numpy as np
 import torch
 from ace import ACE, fit_predict, heldout_corr
 from problems import signal, two_signals, warped_gaussian
+from sklearn.model_selection import KFold
 from tabicl import TabICLRegressor
 
 from cca_zoo.gam import GAMCCA
@@ -115,6 +116,55 @@ def four() -> None:
                      match=match.tolist())  # fmt: skip
 
 
+def added(earlier: np.ndarray, new: np.ndarray, target: np.ndarray) -> list[float]:
+    """What ``new`` adds to ``earlier`` in predicting ``target``, out of fold.
+
+    Returns the drop in squared error as a share of the target's variance, and
+    its z-score over rows.
+    """
+    errors = []
+    for X in (earlier, np.column_stack([earlier, new])):
+        pred = np.empty(len(target))
+        for train, test in KFold(5, shuffle=True, random_state=0).split(X):
+            pred[test] = fit_predict(_tfm(), X[train], target[train], X[test])
+        errors.append((target - pred) ** 2)
+    drop = errors[0] - errors[1]
+    z = drop.mean() / drop.std(ddof=1) * np.sqrt(len(drop))
+    return [float(drop.mean() / target.var()), float(z)]
+
+
+def rule() -> None:
+    """Whether a conditional-gain rule keeps four real components and no fifth.
+
+    Resumes: cases already in the output are skipped.
+    """
+    rows = [json.loads(line) for line in OUT.read_text().splitlines()]
+    done = {(r["design"], r["n"], r["seed"]) for r in rows if r["check"] == "rule"}
+    designs = {"gaussian": four_gaussian, "nonlinear": four_nonlinear}
+    for n in (300, 1000):
+        for seed in range(5):
+            for name, design in designs.items():
+                if (name, n, seed) in done:
+                    continue
+                views, truth = design(np.random.default_rng(seed), n + 2000)
+                train, test = [v[:n] for v in views], [v[n:] for v in views]
+                model = ACECCA(5, random_state=seed).fit(train)
+                f, g = model.training_scores_
+                gains = []
+                for k in range(1, f.shape[1]):
+                    earlier = np.column_stack([f[:, :k], g[:, :k]])
+                    gains.append(
+                        [added(earlier, f[:, k], g[:, k]),
+                         added(earlier, g[:, k], f[:, k])]
+                    )  # fmt: skip
+                first, second = model.transform(test)
+                k = first.shape[1]
+                match = np.abs(np.corrcoef(first.T, truth[n:].T)[:k, k:])
+                emit(check="rule", design=name, n=n, seed=seed, gains=gains,
+                     corr=heldout_corr(first, second).tolist(),
+                     match=match.tolist())  # fmt: skip
+
+
 def three_views(n: int, rng: np.random.Generator) -> list[np.ndarray]:
     """Three views of one variable, hidden additively, as an interaction, or not."""
     z = rng.standard_normal(n)
@@ -169,7 +219,7 @@ def cost() -> None:
 
 if __name__ == "__main__":
     torch.set_num_threads(4)
-    for name in sys.argv[1:] or ["cost", "components", "multiview", "four"]:
+    for name in sys.argv[1:] or ["cost", "components", "multiview", "four", "rule"]:
         {"cost": cost, "components": components, "multiview": multiview, "four": four}[
             name
         ]()
