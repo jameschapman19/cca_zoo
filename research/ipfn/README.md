@@ -356,3 +356,71 @@ shouldn't beat it by this much. Three explanations fit:
 Rerunning a subset with 32 imagined rows per candidate would separate 1 from 2
 and 3 at little cost. If the gap survives, Exp 3 has a concrete target: a drift
 penalty should shrink the active−direct gap, not just the drift.
+
+## Milestone 6: Exp 3, the martingale penalty
+
+**Hypothesis 3 isn't supported here.** The penalty cuts drift, but calibration
+had nothing left to fix, and the choice of experiments doesn't measurably improve.
+
+**First, is the active−direct gap just sampling noise?** (`results/m6/eig_m32/`,
+milestone 5 model, confounded panel.) With 32 imagined rows per candidate instead
+of 8, the gap after two experiments is 0.058 (0.015) against 0.075 (0.017). The
+paired change in active is −0.017 (0.015), so noise explains at most part of it.
+Scoring by expected entropy reduction, which equals the KL score in expectation
+for a coherent model, does worse: by 0.055 (0.022) after two experiments. That
+hints at incoherence but doesn't prove it, since the entropy score is also noisier.
+
+**Setup** (`experiments/exp3.py`). Four arms are fine-tuned alike for 24,000 steps.
+- **The penalty is noise-corrected**, `lambda * (kl - noise)`, not the brief's raw
+  KL. At M = 8 the raw KL is mostly Monte Carlo noise (milestone 5).
+- **λ ∈ {0, 0.1, 1} on the brief's imagined rows**, which hold only the do cell and
+  the target.
+- **One extra arm, λ = 1 on full rows**, imagines every cell, as the EIG does.
+
+**Drift falls** (`results/m6/exp3/drift.png`). On full rows, λ = 1 trained on full
+rows cuts it by 33–63%. Part of that is the model learning less from each new row:
+its updates also shrink, by 19–25%. As a share of the update, drift goes from
+2.9–7.1% to 1.4–5.9%. Training on the brief's rows transfers only partly to full rows.
+
+**Accuracy and calibration don't move** (`calibration.png`, `training.png`). Excess
+NLL is within 0.001 nats across arms. The PIT's KS distance is at most 0.0085 in
+every arm, including the control.
+
+**Active choice doesn't measurably improve** (`exp2.png`). Change in active − direct
+against λ = 0, paired over 256 tasks, nats per query (SE). Negative means the
+penalty helped:
+
+| | after 1 experiment | 2 | 3 | 10 |
+|---|---|---|---|---|
+| Confounded, control's gap | +0.067 (0.022) | +0.077 (0.018) | +0.046 (0.014) | +0.008 (0.005) |
+| λ = 0.1, target rows | −0.008 (0.004) | −0.017 (0.009) | −0.009 (0.006) | +0.001 (0.002) |
+| λ = 1, target rows | 0.000 (0.007) | +0.005 (0.015) | −0.005 (0.010) | −0.001 (0.002) |
+| λ = 1, full rows | −0.008 (0.008) | −0.017 (0.013) | −0.002 (0.010) | −0.002 (0.002) |
+| Unconfounded, control's gap | −0.002 (0.008) | +0.011 (0.006) | +0.011 (0.006) | +0.003 (0.002) |
+| λ = 0.1, target rows | +0.001 (0.003) | −0.003 (0.005) | −0.005 (0.005) | 0.000 (0.001) |
+| λ = 1, target rows | +0.002 (0.006) | −0.003 (0.006) | −0.007 (0.005) | −0.002 (0.002) |
+| λ = 1, full rows | −0.005 (0.005) | −0.001 (0.006) | −0.009 (0.005) | −0.001 (0.001) |
+
+- **λ = 0.1 is the only hint**, at 2 SE after one confounded experiment. It is one
+  of many comparisons, and more penalty on the same rows shows no gain. Fresh tasks
+  would be needed before claiming it.
+- **A modest benefit isn't ruled out.** After two confounded experiments, the 2 SE
+  interval for λ = 1 on full rows runs from −0.043 to +0.010, against a gap of 0.077.
+- **The gap measure slightly flatters the penalty.** Under λ = 1, *direct* gets
+  worse by 0.001–0.007 nats on the confounded panel, which narrows the gap without
+  better choices.
+- **Active still beats random in every arm**, by 0.18–0.24 nats over the first three
+  confounded experiments.
+
+**What's left to explain the gap.** Neither sampling noise nor drift accounts for
+most of it. The untested candidates are errors in the model's beliefs that a drift
+penalty can't see, and greedy one-step choice.
+
+**Limits.** One training seed per arm, linear-Gaussian SCMs with 3–5 variables, and
+drift that was small to begin with. A model with larger drift could respond
+differently.
+
+**Provenance.** The full-row arm hit its time guard at step 20,758 and was finished
+locally from its checkpoint. Kaggle's download limit blocked most Exp 2 outputs, so
+all of those except the control's confounded panel were rerun locally with the same
+seeds.

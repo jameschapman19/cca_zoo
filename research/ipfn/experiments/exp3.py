@@ -212,7 +212,8 @@ def plot_drift(evaluations: dict, title: str, path: Path) -> None:
         ax.set_title(title_of[kind], loc="left")
         _style(ax)
     axes[0].set_ylabel("drift against λ = 0, % (±2 SE, paired)\n-100 = no drift")
-    axes[1].legend(frameon=False, fontsize=10)
+    axes[1].set_ylim(-120, 45)
+    axes[1].legend(frameon=False, fontsize=10, loc="upper right")
     fig.suptitle(title, x=0.01, ha="left", fontsize=13, color=INK)
     fig.tight_layout()
     fig.savefig(path)
@@ -318,20 +319,26 @@ def main() -> None:
         a: json.loads((OUT / a / "evaluation.json").read_text()) for a in done
     }
     if "l0" in evaluations and len(evaluations) > 1:
-        plot_drift(evaluations, "Drift by arm", OUT / "drift.png")
-    plot_calibration(evaluations, "Calibration by arm", OUT / "calibration.png")
+        title = "The penalty cuts drift, most reliably on the kind of row it trains on"
+        plot_drift(evaluations, title, OUT / "drift.png")
+    title = "Every arm is already calibrated, so the penalty has nothing to fix"
+    plot_calibration(evaluations, title, OUT / "calibration.png")
     logs = {}
     for arm in done:
         lines = (OUT / arm / "log.jsonl").read_text().splitlines()
         logs[arm] = [json.loads(x) for x in lines if '"validation"' in x]
-    plot_training(logs, "Fine-tuning by arm", OUT / "training.png")
+    title = "The penalty lowers drift without costing accuracy"
+    plot_training(logs, title, OUT / "training.png")
     with_exp2 = [a for a in done if (OUT / a / "exp2" / "exp2.json").exists()]
     if with_exp2:
         summaries = {
             a: json.loads((OUT / a / "exp2" / "exp2.json").read_text())["summary"]
             for a in with_exp2
         }
-        plot_exp2(summaries, "Active choice against direct, by arm", OUT / "exp2.png")
+        title = (
+            "Less drift does not measurably close the gap to always testing the cause"
+        )
+        plot_exp2(summaries, title, OUT / "exp2.png")
 
 
 if __name__ == "__main__":
