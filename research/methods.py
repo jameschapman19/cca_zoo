@@ -32,7 +32,12 @@ from cca_zoo.tree import XGBoostCCA
 # Slow methods are tuned on at most this many rows, then refitted on all.
 TUNE_ROWS = 1000
 SCREEN = 100
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 Views = list[np.ndarray]
+
+
+def _tensor(view: np.ndarray) -> torch.Tensor:
+    return torch.tensor(view, dtype=torch.float32, device=DEVICE)
 
 
 class Sklearn:
@@ -125,8 +130,9 @@ class Deep:
     def fit(self, views: Views, seed: int, valid: Views | None = None) -> None:
         """Fit the model."""
         torch.manual_seed(seed)
-        tensors = [torch.tensor(v, dtype=torch.float32) for v in views]
+        tensors = [_tensor(v) for v in views]
         model = DCCAEY(1, [self.encoder(v.shape[1]) for v in views])
+        model.to(DEVICE)
         opt = torch.optim.AdamW(model.parameters(), self.lr, weight_decay=self.decay)
         gen = torch.Generator().manual_seed(seed)
         n, batch = len(tensors[0]), 256
@@ -136,7 +142,7 @@ class Deep:
         for step in range(1, steps + 1):
             if at + min(batch, n) > len(order):
                 order, at = torch.randperm(n, generator=gen), 0
-            idx = order[at : at + batch]
+            idx = order[at : at + batch].to(DEVICE)
             at += batch
             model.train()
             opt.zero_grad()
@@ -155,12 +161,7 @@ class Deep:
         """Scores of new rows."""
         self.model.eval()
         with torch.no_grad():
-            return [
-                z.numpy()
-                for z in self.model(
-                    [torch.tensor(v, dtype=torch.float32) for v in views]
-                )
-            ]
+            return [z.cpu().numpy() for z in self.model([_tensor(v) for v in views])]
 
 
 def _grid(**axes: list[object]) -> list[dict[str, object]]:

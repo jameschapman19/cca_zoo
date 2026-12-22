@@ -29,7 +29,10 @@ def download() -> None:
     DATA.mkdir(exist_ok=True)
     for name, url in URLS.items():
         if not (DATA / name).exists():
-            urllib.request.urlretrieve(url, DATA / name)
+            # 10x refuses urllib's default user agent.
+            request = urllib.request.Request(url, headers={"User-Agent": "cca-zoo"})
+            with urllib.request.urlopen(request) as response:
+                (DATA / name).write_bytes(response.read())
 
 
 @cache

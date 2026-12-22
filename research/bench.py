@@ -6,6 +6,7 @@ Finished jobs are skipped, so an interrupted run resumes.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -13,6 +14,9 @@ from data import download, load
 from joblib import Parallel, delayed
 
 RESULTS = Path(__file__).parent / "results.jsonl"
+# To spread a run over machines: BENCH_METHODS is a comma-separated subset,
+# BENCH_SHARD is "i/n", BENCH_OUT collects this process's results elsewhere and
+# BENCH_JOBS sets the number of worker processes.
 SEEDS = range(10)
 BASELINES = [
     "CCA", "RidgeCCA", "KCCA", "GAMCCA", "GPCCA", "XGBoostCCA", "DCCA-MLP", "DCCA-FT",
@@ -104,13 +108,24 @@ def cost(job: tuple[str, dict, str, int]) -> float:
 def main(experiments: list[str]) -> None:
     """Run the unfinished jobs of the named experiments."""
     download()
+    out = Path(os.environ.get("BENCH_OUT", RESULTS))
     done = set()
-    if RESULTS.exists():
-        done = {json.loads(line)["key"] for line in RESULTS.open()}
+    for path in (RESULTS, out):
+        if path.exists():
+            done |= {json.loads(line)["key"] for line in path.open()}
+    methods = os.environ.get("BENCH_METHODS")
     todo = [j for j in jobs() if key(*j) not in done and j[0] in experiments]
+    if methods:
+        todo = [j for j in todo if j[2] in methods.split(",")]
     todo.sort(key=cost)
-    pool = Parallel(n_jobs=4, return_as="generator_unordered", batch_size=1)
-    with RESULTS.open("a") as f:
+    shard, shards = map(int, os.environ.get("BENCH_SHARD", "0/1").split("/"))
+    todo = todo[shard::shards]
+    pool = Parallel(
+        n_jobs=int(os.environ.get("BENCH_JOBS", "4")),
+        return_as="generator_unordered",
+        batch_size=1,
+    )
+    with out.open("a") as f:
         for i, result in enumerate(pool(delayed(run)(j) for j in todo)):
             f.write(json.dumps(result) + "\n")
             f.flush()
