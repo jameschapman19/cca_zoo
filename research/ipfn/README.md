@@ -357,6 +357,9 @@ Rerunning a subset with 32 imagined rows per candidate would separate 1 from 2
 and 3 at little cost. If the gap survives, Exp 3 has a concrete target: a drift
 penalty should shrink the active−direct gap, not just the drift.
 
+*Correction, added after milestone 6:* this argument holds on average over the
+prior, not on a selected panel. See "Follow-up: true outcomes" below.
+
 ## Milestone 6: Exp 3, the martingale penalty
 
 **Hypothesis 3 isn't supported here.** The penalty cuts drift, but calibration
@@ -413,8 +416,7 @@ penalty helped:
   confounded experiments.
 
 **What's left to explain the gap.** Neither sampling noise nor drift accounts for
-most of it. The untested candidates are errors in the model's beliefs that a drift
-penalty can't see, and greedy one-step choice.
+most of it. The follow-up below tests greedy one-step choice and the model's beliefs.
 
 **Limits.** One training seed per arm, linear-Gaussian SCMs with 3–5 variables, and
 drift that was small to begin with. A model with larger drift could respond
@@ -424,3 +426,41 @@ differently.
 locally from its checkpoint. Kaggle's download limit blocked most Exp 2 outputs, so
 all of those except the control's confounded panel were rerun locally with the same
 seeds.
+
+### Follow-up: true outcomes
+
+**Greedy one-step choice isn't what makes active trail direct.** On the confounded
+panel (milestone 5 model, 32 rows per candidate, `experiments/truth.py`), two
+diagnostic policies replace the model's beliefs with the truth:
+- *true_rows* draws each candidate's rows from the true SCM and keeps the model's
+  score, KL(p(y | D + row) || p(y | D)).
+- *true_gain* also scores by the true drop in NLL. It is the best one-step choice for
+  this model, up to Monte Carlo noise, and needs the answer, so it isn't a usable policy.
+
+![True outcomes](results/m6/truth/truth.png)
+
+Paired differences over 256 tasks, nats per query (SE), negative means the first is
+better:
+
+| | after 1 experiment | 2 | 3 | 10 |
+|---|---|---|---|---|
+| active − direct | +0.044 (0.017) | +0.058 (0.015) | +0.041 (0.011) | +0.006 (0.004) |
+| true_rows − direct | +0.082 (0.023) | +0.037 (0.015) | +0.022 (0.009) | 0.000 (0.003) |
+| true_gain − direct | −0.015 (0.018) | −0.015 (0.010) | −0.014 (0.007) | −0.027 (0.003) |
+| true_rows − active | +0.038 (0.025) | −0.021 (0.016) | −0.019 (0.013) | −0.005 (0.005) |
+| true_gain − active | −0.059 (0.020) | −0.073 (0.013) | −0.055 (0.012) | −0.032 (0.004) |
+
+- **One step ahead is enough.** true_gain is level with direct early and ahead by the
+  tenth experiment.
+- **Wrong imagined outcomes aren't enough to explain the gap.** Replacing them with
+  true ones gives no reliable gain, and the first choice looks worse if anything.
+- **What's left is how the model values an outcome.** Its score treats its updated
+  prediction as the truth, so it rewards a row for changing the prediction even when
+  the change is wrong. This doesn't show that a better usable score exists: true_gain
+  knows the answer.
+
+**The panel itself may explain the gap.** It holds only confounded tasks where the
+confounder biases the target by more than 0.1, which is 6% of the prior. A perfect
+Bayesian would not know it was in that 6%, so *direct* could beat it there without
+any fault in the model. Milestone 5's claim that no fixed heuristic should win applies
+only to tasks drawn from the whole prior, which hasn't been tested.
