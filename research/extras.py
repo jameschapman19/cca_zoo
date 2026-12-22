@@ -10,11 +10,11 @@ from pathlib import Path
 import numpy as np
 import torch
 from ace import ACE, fit_predict, heldout_corr
-from problems import signal, warped_gaussian
+from problems import signal, two_signals, warped_gaussian
 from tabicl import TabICLRegressor
 
 from cca_zoo.gam import GAMCCA
-from cca_zoo.linear import MCCA
+from cca_zoo.linear import CCA, MCCA
 
 OUT = Path(__file__).parent / "extras.jsonl"
 
@@ -30,13 +30,27 @@ def _tfm() -> TabICLRegressor:
 
 
 def components() -> None:
-    """Gaussian correlations (0.9, 0.5): the second nonlinear one is 0.81."""
-    for seed in range(5):
-        views = warped_gaussian(np.random.default_rng(seed), 3000)
-        train, test = [v[:1000] for v in views], [v[1000:] for v in views]
-        model = ACE(_tfm(), 2, init="columns", random_state=seed).fit_views(train)
-        corr = heldout_corr(*model.transform(test))
-        emit(check="components", seed=seed, corr=corr.tolist())
+    """Two components, where the right answer for each is known."""
+    designs = {
+        "warped": lambda rng: warped_gaussian(rng, 3000),
+        "two nonlinear": lambda rng: two_signals(rng, 3000),
+        "one linear": lambda rng: signal(rng, 3000, 10, "linear", 0.8, sparse=False),
+    }
+    for name, design in designs.items():
+        for seed in range(5):
+            views = design(np.random.default_rng(seed))
+            train, test = [v[:1000] for v in views], [v[1000:] for v in views]
+            fitted = {
+                "TFM-ACE": ACE(_tfm(), 2, init="columns", random_state=seed).fit_views(
+                    train
+                ),
+                "GAMCCA": GAMCCA(2).fit(train),
+                "CCA": CCA(2).fit(train),
+            }
+            for method, model in fitted.items():
+                corr = heldout_corr(*model.transform(test)).tolist()
+                emit(check="components", design=name, seed=seed, method=method,
+                     corr=corr)  # fmt: skip
 
 
 def three_views(n: int, rng: np.random.Generator) -> list[np.ndarray]:

@@ -11,6 +11,7 @@ from __future__ import annotations
 import numpy as np
 from sklearn.base import RegressorMixin, clone
 from sklearn.model_selection import KFold
+from sklearn.preprocessing import SplineTransformer
 
 
 def inv_sqrt(S: np.ndarray) -> np.ndarray:
@@ -53,6 +54,34 @@ def oof_predict(
     return out
 
 
+class Deflation:
+    """Remove from a column what smooth functions of earlier scores explain.
+
+    Without this, the second nonlinear component is usually a function of the
+    first (for Gaussian latents, its square) rather than a new association.
+    """
+
+    def __init__(self, earlier: np.ndarray) -> None:
+        self.spline = SplineTransformer(knots="quantile") if earlier.size else None
+        if self.spline is not None:
+            self.basis = self.spline.fit_transform(earlier)
+
+    def fit_apply(self, M: np.ndarray) -> tuple[np.ndarray, np.ndarray | None]:
+        """Deflated training column and the coefficients that did it."""
+        if self.spline is None:
+            return M, None
+        coef = np.linalg.lstsq(self.basis, M, rcond=None)[0]
+        return M - self.basis @ coef, coef
+
+    def apply(
+        self, M: np.ndarray, earlier: np.ndarray, coef: np.ndarray | None
+    ) -> np.ndarray:
+        """Deflate a new column with the training coefficients."""
+        if self.spline is None:
+            return M
+        return M - self.spline.transform(earlier) @ coef
+
+
 def ridge_init(views: list[np.ndarray], k: int, shrinkage: float = 0.5) -> np.ndarray:
     """Scores of the second view's top ridge-CCA directions, to start from."""
     roots = []
@@ -67,10 +96,11 @@ def ridge_init(views: list[np.ndarray], k: int, shrinkage: float = 0.5) -> np.nd
 
 
 class ACE:
-    """Cross-fitted ACE.
+    """Cross-fitted ACE, one component at a time.
 
     ``scores_`` are the out-of-fold training scores. ``transform`` predicts
-    new rows from each view's final regression targets.
+    new rows from each component's final regression targets. Each component
+    after the first is deflated against smooth functions of the earlier ones.
     """
 
     def __init__(
@@ -97,19 +127,41 @@ class ACE:
 
     def fit(self, views: list[np.ndarray]) -> ACE:
         """Fit to views that are already standardised."""
-        k, m, n = self.n_components, len(views), len(views[0])
-        rng = np.random.default_rng(self.random_state)
         views = [(v - v.mean(0)) / v.std(0) for v in views]
-        if self.init == "columns":
-            start = self._columns_init(views)
-        elif self.init == "ridge":
-            start = ridge_init(views, k)
-        else:
-            start = whiten(views[1] @ rng.standard_normal((views[1].shape[1], k)))[0]
-        scores = [start] * m
+        self.train_views_ = views
+        self.scores_ = [np.empty((len(v), 0)) for v in views]
+        self.components_: list[list[tuple]] = []
         self.history_: list[float] = []
-        self.targets_: list[np.ndarray] = [start] * m
-        self.maps_: list[tuple[np.ndarray, np.ndarray]] = [None] * m  # type: ignore[list-item]
+        rng = np.random.default_rng(self.random_state)
+        for c in range(self.n_components):
+            self._fit_component(views, c, rng)
+        return self
+
+    def _oof(self, X: np.ndarray, T: np.ndarray) -> np.ndarray:
+        return oof_predict(
+            self.regressor,
+            X,
+            T,
+            self.folds,
+            self.random_state,
+            self.centre_folds,
+        )
+
+    def _fit_component(
+        self, views: list[np.ndarray], c: int, rng: np.random.Generator
+    ) -> None:
+        m, n = len(views), len(views[0])
+        deflations = [Deflation(s) for s in self.scores_]
+        if self.init == "columns":
+            start = self._columns_init(views, deflations)
+        else:
+            if self.init == "ridge":
+                start = ridge_init(views, c + 1)[:, c:]
+            else:
+                start = views[1] @ rng.standard_normal((views[1].shape[1], 1))
+            start = whiten(deflations[1].fit_apply(start)[0])[0]
+        scores = [start] * m
+        fitted: list[tuple] = [()] * m
         previous = -np.inf
         for it in range(self.max_iter):
             for i in range(m):
@@ -118,65 +170,40 @@ class ACE:
                 else:
                     others = [scores[j] for j in range(m) if j != i]
                 target = sum(others) / len(others)
-                pred = oof_predict(
-                    self.regressor,
-                    views[i],
-                    target,
-                    self.folds,
-                    self.random_state,
-                    self.centre_folds,
-                )
+                pred, coef = deflations[i].fit_apply(self._oof(views[i], target))
                 scores[i], mean, W = whiten(pred)
-                self.targets_[i], self.maps_[i] = target, (mean, W)
+                fitted[i] = (target, coef, mean, W, deflations[i])
             total = sum(
-                np.trace(scores[i].T @ scores[j]) / (n - 1)
+                (scores[i].T @ scores[j]).item() / (n - 1)
                 for i in range(m)
                 for j in range(i + 1, m)
             ) / (m * (m - 1) / 2)
-            self.history_.append(float(total))
+            self.history_.append(total)
             if abs(total - previous) < self.tol:
                 break
             previous = total
-        # Order the components by their cross-fitted correlation.
-        C = sum(
-            scores[i].T @ scores[j] + scores[j].T @ scores[i]
-            for i in range(m)
-            for j in range(i + 1, m)
-        )
-        _, V = np.linalg.eigh(C)
-        if m == 2:
-            U, _, Vt = np.linalg.svd(scores[0].T @ scores[1])
-            self.rotations_ = [U, Vt.T]
-        else:
-            self.rotations_ = [V[:, ::-1]] * m
-        self.scores_ = [s @ R for s, R in zip(scores, self.rotations_)]
-        self.train_views_ = views
-        return self
+        self.components_.append(fitted)
+        self.scores_ = [np.hstack([s, z]) for s, z in zip(self.scores_, scores)]
 
-    def _columns_init(self, views: list[np.ndarray]) -> np.ndarray:
+    def _columns_init(
+        self, views: list[np.ndarray], deflations: list[Deflation]
+    ) -> np.ndarray:
         """Start from the combination of view 2 that view 1 predicts best.
 
         View 1 predicts each of view 2's leading principal components out of
         fold; the start is the whitened view-2 side of a ridge CCA between
         those predictions and the components.
         """
-        k = self.n_components
         U, s, _ = np.linalg.svd(views[1], full_matrices=False)
-        r = max(k, min(self.n_start, int((s > 1e-8 * s[0]).sum())))
+        r = min(self.n_start, int((s > 1e-8 * s[0]).sum()))
         T = U[:, :r] * np.sqrt(len(U) - 1)
-        P = oof_predict(
-            self.regressor,
-            views[0],
-            T,
-            self.folds,
-            self.random_state,
-            self.centre_folds,
-        )
+        P = deflations[0].fit_apply(self._oof(views[0], T))[0]
+        T = deflations[1].fit_apply(T)[0]
         Pc = P - P.mean(0)
         C = Pc.T @ T / (len(T) - 1)
         S = Pc.T @ Pc / (len(T) - 1) + 0.1 * np.eye(r)
         _, _, Vt = np.linalg.svd(inv_sqrt(S) @ C)
-        return whiten(T @ Vt[:k].T)[0]
+        return whiten(T @ Vt[:1].T)[0]
 
     def _standardise(self, views: list[np.ndarray]) -> list[np.ndarray]:
         return [(v - mu) / sd for v, (mu, sd) in zip(views, self.moments_)]
@@ -190,11 +217,13 @@ class ACE:
         """Scores of new rows."""
         out = []
         for i, v in enumerate(self._standardise(views)):
-            pred = fit_predict(
-                self.regressor, self.train_views_[i], self.targets_[i], v
-            )
-            mean, W = self.maps_[i]
-            out.append((pred - mean) @ W @ self.rotations_[i])
+            scores = np.empty((len(v), 0))
+            for fitted in self.components_:
+                target, coef, mean, W, deflation = fitted[i]
+                pred = fit_predict(self.regressor, self.train_views_[i], target, v)
+                pred = deflation.apply(pred, scores, coef)
+                scores = np.hstack([scores, (pred - mean) @ W])
+            out.append(scores)
         return out
 
 

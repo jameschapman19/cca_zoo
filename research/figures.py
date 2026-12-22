@@ -324,9 +324,9 @@ def ablation(data: pd.DataFrame) -> None:
 
 
 def extras() -> None:
-    """Three views, and a second component."""
+    """Three views."""
     data = pd.read_json(HERE / "extras.jsonl", lines=True)
-    fig, (left, right) = plt.subplots(1, 2, figsize=SIZE, layout="constrained")
+    fig, left = plt.subplots(figsize=SIZE, layout="constrained")
     views = data[data.check == "multiview"]
     for y, (method, colour) in enumerate(
         [("TFM-ACE", BLUE), ("GAMCCA", INK), ("MCCA", INK)]
@@ -339,19 +339,40 @@ def extras() -> None:
     left.set_xlim(0, 0.9)
     left.set_title("Three views, 300 rows (ceiling 0.8)", size=12)
     left.set_xlabel("mean pairwise held-out correlation")
-    found = np.array(data[data.check == "components"]["corr"].tolist())
-    for k, truth in enumerate((0.9, 0.81)):
-        m, h = interval(pd.Series(found[:, k]))
-        right.errorbar(k, m, h, color=BLUE, marker="o", ms=7, capsize=3,
-                       label="TFM-ACE, held-out" if k == 0 else None)  # fmt: skip
-        right.hlines(truth, k - 0.25, k + 0.25, color=INK, ls=":",
-                     label="truth" if k == 0 else None)  # fmt: skip
-    right.set_xticks([0, 1], ["first component", "second component"])
-    right.set_xlim(-0.5, 1.5)
-    right.set_ylim(0, 1)
-    right.set_title("Gaussian views under transforms, 1,000 rows", size=12)
-    right.legend(loc="lower left")
     save(fig, "extras")
+
+
+def components() -> None:
+    """The first two components against their known correlations."""
+    data = pd.read_json(HERE / "extras.jsonl", lines=True)
+    data = data[data.check == "components"]
+    designs = {
+        "warped": ("Gaussian views\nunder transforms", (0.9, 0.5)),
+        "two nonlinear": ("an additive and\nan interaction signal", (0.8, 0.6)),
+        "one linear": ("a single\nlinear signal", (0.8, 0.0)),
+    }
+    fig, axes = plt.subplots(1, 3, figsize=SIZE, sharey=True, layout="constrained")
+    for ax, (design, (title, truth)) in zip(axes, designs.items()):
+        cell = data[data.design == design]
+        for offset, method, colour in (
+            (-0.2, "TFM-ACE", BLUE),
+            (0.0, "GAMCCA", ORANGE),
+            (0.2, "CCA", INK),
+        ):
+            found = np.array(cell[cell.method == method]["corr"].tolist())
+            for k in range(2):
+                m, h = interval(pd.Series(found[:, k]))
+                ax.errorbar(k + offset, m, h, color=colour, marker="o", ms=7,
+                            capsize=3, label=method if k == 0 else None)  # fmt: skip
+        for k, value in enumerate(truth):
+            ax.hlines(value, k - 0.35, k + 0.35, color=INK, ls=":",
+                      label="truth" if k == 0 else None)  # fmt: skip
+        ax.set_xticks([0, 1], ["first", "second"])
+        ax.set_title(title, size=12)
+    axes[0].set_ylabel("held-out correlation of each component")
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="outside lower center",
+               ncol=4)  # fmt: skip
+    save(fig, "components")
 
 
 def main() -> None:
@@ -366,6 +387,7 @@ def main() -> None:
         if needed <= present:
             figure(data)
     extras()
+    components()
 
 
 if __name__ == "__main__":

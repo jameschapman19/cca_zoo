@@ -12,6 +12,15 @@ def _pair(
     return u, rho * u + np.sqrt(1 - rho**2) * rng.standard_normal(n)
 
 
+def _additive(X: np.ndarray) -> np.ndarray:
+    a, b, c = X[:, 0], X[:, 1], X[:, 2]
+    return (
+        (a**2 - 1) / np.sqrt(2)
+        + np.sin(2 * b) / np.sqrt((1 - np.exp(-8)) / 2)
+        + (np.abs(c) - np.sqrt(2 / np.pi)) / np.sqrt(1 - 2 / np.pi)
+    ) / np.sqrt(3)
+
+
 def signal(
     rng: np.random.Generator, n: int, p: int, kind: str, rho: float, sparse: bool = True
 ) -> list[np.ndarray]:
@@ -35,12 +44,7 @@ def signal(
     if kind == "linear":
         s = X[:, :5].sum(axis=1) / np.sqrt(5)
     elif kind == "additive":
-        a, b, c = X[:, 0], X[:, 1], X[:, 2]
-        s = (
-            (a**2 - 1) / np.sqrt(2)
-            + np.sin(2 * b) / np.sqrt((1 - np.exp(-8)) / 2)
-            + (np.abs(c) - np.sqrt(2 / np.pi)) / np.sqrt(1 - 2 / np.pi)
-        ) / np.sqrt(3)
+        s = _additive(X)
     else:
         s = X[:, 0] * np.sign(X[:, 1])
     Y = rng.standard_normal((n, min(p, 10)))
@@ -71,3 +75,15 @@ def warped_gaussian(
         )
         views.append(np.column_stack([sheared, a, rng.standard_normal((n, 2))]))
     return views
+
+
+def two_signals(
+    rng: np.random.Generator, n: int, rhos: tuple[float, float] = (0.8, 0.6)
+) -> list[np.ndarray]:
+    """Two unrelated nonlinear associations: an additive and an interaction one."""
+    X = rng.standard_normal((n, 10))
+    signals = (_additive(X), X[:, 3] * np.sign(X[:, 4]))
+    Y = rng.standard_normal((n, 10))
+    for j, (s, rho) in enumerate(zip(signals, rhos)):
+        Y[:, j] = rho * s + np.sqrt(1 - rho**2) * Y[:, j]
+    return [X, Y @ np.linalg.qr(rng.standard_normal((10, 10)))[0]]
