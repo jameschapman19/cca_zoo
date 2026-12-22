@@ -8,6 +8,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.base import clone
+from sklearn.linear_model import LinearRegression
 
 from cca_zoo._base import BaseModel
 from cca_zoo.datasets import make_joint_data
@@ -22,6 +24,7 @@ _MODULES = [
     "cca_zoo.probabilistic",
     "cca_zoo.sparse",
     "cca_zoo.stochastic",
+    "cca_zoo.tabular",
 ]
 
 # Modules whose models need the slow optional backends.
@@ -41,6 +44,8 @@ _FAST: dict[str, dict[str, Any]] = {
     "MultiTaskElasticNetCCA": {"max_iter": 20},
     "ElasticNetCCA": {"max_iter": 20},
     "TrimmedCCA": {"n_init": 2},
+    # The default regressor downloads TabICL's weights, which CI must not.
+    "ACECCA": {"regressor": LinearRegression()},
 }
 
 
@@ -61,7 +66,8 @@ MODEL_CLASSES = _discover()
 
 def make_model(cls: type[BaseModel]) -> BaseModel:
     """A quick-fitting, seeded instance of ``cls``."""
-    model = cls(**_FAST.get(cls.__name__, {}))
+    # Cloned, so that no two instances share a nested estimator.
+    model = clone(cls(**_FAST.get(cls.__name__, {})))
     if "random_state" in model.get_params():
         model.set_params(random_state=0)
     return model

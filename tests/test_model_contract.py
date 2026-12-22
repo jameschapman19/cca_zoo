@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 import skops.io
 from sklearn.exceptions import ConvergenceWarning
+from sklearn.linear_model import LinearRegression
 from sklearn.utils._param_validation import InvalidParameterError
 
 import cca_zoo._base
@@ -108,7 +109,8 @@ def test_n_components_beyond_the_narrowest_view_raises(cls: type[BaseModel]) -> 
 def test_every_parameter_is_validated(cls: type[BaseModel]) -> None:
     """Each constructor parameter has a constraint that a nonsense value fails."""
     model = make_model(cls)
-    for name in model.get_params():
+    # The model's own parameters: a nested estimator validates its own.
+    for name in model.get_params(deep=False):
         invalid = make_model(cls).set_params(**{name: object()})
         with pytest.raises(InvalidParameterError, match=name):
             fit(invalid, _views(0))
@@ -120,6 +122,8 @@ _ADEQUATE = {
     "XGBoostCCA": {"n_estimators": 50},
     "LightGBMCCA": {"n_estimators": 50},
     "CatBoostCCA": {"n_estimators": 50},
+    # Not a quick setting: the default regressor downloads weights.
+    "ACECCA": {"regressor": LinearRegression()},
 }
 
 
@@ -181,8 +185,16 @@ def test_refit_leaves_no_stale_state(cls: type[BaseModel]) -> None:
 
 
 # Out-of-sample kernel and manifold embeddings are built from the training rows;
-# GaussianProcessCCA uses every row as an inducing point by default.
-_KEEPS_TRAINING_VIEWS = {"KCCA", "KGCCA", "KTCCA", "ManifoldCCA", "GaussianProcessCCA"}
+# GaussianProcessCCA uses every row as an inducing point by default; ACECCA's
+# in-context regressor predicts new rows from the training rows.
+_KEEPS_TRAINING_VIEWS = {
+    "KCCA",
+    "KGCCA",
+    "KTCCA",
+    "ManifoldCCA",
+    "GaussianProcessCCA",
+    "ACECCA",
+}
 
 
 def _arrays(obj: object, seen: set[int]) -> list[np.ndarray]:

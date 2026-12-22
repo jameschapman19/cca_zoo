@@ -350,8 +350,10 @@ def components() -> None:
         "warped": ("Gaussian views\nunder transforms", (0.9, 0.5)),
         "two nonlinear": ("an additive and\nan interaction signal", (0.8, 0.6)),
         "one linear": ("a single\nlinear signal", (0.8, 0.0)),
+        "one additive": ("a single\nadditive signal", (0.8, 0.0)),
+        "one interaction": ("a single\ninteraction", (0.8, 0.0)),
     }
-    fig, axes = plt.subplots(1, 3, figsize=SIZE, sharey=True, layout="constrained")
+    fig, axes = plt.subplots(1, 5, figsize=SIZE, sharey=True, layout="constrained")
     for ax, (design, (title, truth)) in zip(axes, designs.items()):
         cell = data[data.design == design]
         for offset, method, colour in (

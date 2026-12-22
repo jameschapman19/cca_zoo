@@ -10,6 +10,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from sklearn.cross_decomposition import PLSCanonical
+from sklearn.linear_model import LinearRegression
 
 from cca_zoo._base import BaseModel
 from cca_zoo.linear import (
@@ -35,6 +36,7 @@ from cca_zoo.sparse import (
     SpanCCA,
 )
 from cca_zoo.stochastic import StochasticCCAEY
+from cca_zoo.tabular import ACECCA
 from tests._helpers import assert_same_subspace, ordered_views
 
 
@@ -59,6 +61,17 @@ def test_without_a_penalty_is_cca(model: BaseModel) -> None:
     views = ordered_views()
     assert_same_subspace(
         model.fit(views).transform(views), CCA(2).fit(views).transform(views), atol=1e-3
+    )
+
+
+def test_in_sample_linear_ace_is_cca() -> None:
+    """With in-sample least squares, ACE's first component is CCA's."""
+    views = ordered_views()
+    model = ACECCA(
+        regressor=LinearRegression(), folds=1, max_iter=500, tol=1e-12, random_state=0
+    ).fit(views)
+    assert_same_subspace(
+        model.transform(views), CCA(1).fit(views).transform(views), atol=1e-6
     )
 
 

@@ -35,6 +35,12 @@ def components() -> None:
         "warped": lambda rng: warped_gaussian(rng, 3000),
         "two nonlinear": lambda rng: two_signals(rng, 3000),
         "one linear": lambda rng: signal(rng, 3000, 10, "linear", 0.8, sparse=False),
+        "one additive": lambda rng: signal(
+            rng, 3000, 10, "additive", 0.8, sparse=False
+        ),
+        "one interaction": lambda rng: signal(
+            rng, 3000, 10, "interaction", 0.8, sparse=False
+        ),
     }
     for name, design in designs.items():
         for seed in range(5):
@@ -49,6 +55,8 @@ def components() -> None:
             }
             for method, model in fitted.items():
                 corr = heldout_corr(*model.transform(test)).tolist()
+                # A component that was not extracted reports nothing: zero.
+                corr += [0.0] * (2 - len(corr))
                 emit(check="components", design=name, seed=seed, method=method,
                      corr=corr)  # fmt: skip
 

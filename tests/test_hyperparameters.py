@@ -15,6 +15,8 @@ from typing import Any
 import numpy as np
 import pytest
 from sklearn.gaussian_process.kernels import RBF
+from sklearn.linear_model import LinearRegression
+from sklearn.neighbors import KNeighborsRegressor
 
 from cca_zoo._base import BaseModel
 from tests._helpers import MODEL_CLASSES, fit, linear_views, slow_marks
@@ -58,6 +60,8 @@ _BASE: dict[str, dict[str, Any]] = {
     "CatBoostCCA": {"n_estimators": 20},
     "LightGBMCCA": {"n_estimators": 20},
     "XGBoostCCA": {"n_estimators": 20},
+    # The default regressor downloads weights.
+    "ACECCA": {"regressor": LinearRegression()},
 }
 
 # A parameter that acts only alongside another: the setting it needs.
@@ -128,6 +132,8 @@ _MODEL_ALTERNATIVE: dict[tuple[str, str], Any] = {
     ("KTCCA", "shrinkage"): 0.6,
     ("RANSACCCA", "shrinkage"): 0.6,
     ("TrimmedCCA", "shrinkage"): 0.6,
+    ("ACECCA", "regressor"): KNeighborsRegressor(),
+    ("ACECCA", "folds"): 1,
 }
 
 # Not scalar settings: covered by the model's own tests.

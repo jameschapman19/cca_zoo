@@ -62,7 +62,11 @@ class Deflation:
     """
 
     def __init__(self, earlier: np.ndarray) -> None:
-        self.spline = SplineTransformer(knots="quantile") if earlier.size else None
+        self.spline = (
+            SplineTransformer(knots="quantile", extrapolation="linear")
+            if earlier.size
+            else None
+        )
         if self.spline is not None:
             self.basis = self.spline.fit_transform(earlier)
 
@@ -131,10 +135,13 @@ class ACE:
         self.train_views_ = views
         self.scores_ = [np.empty((len(v), 0)) for v in views]
         self.components_: list[list[tuple]] = []
+        self._in_sample = [np.empty((len(v), 0)) for v in views]
         self.history_: list[float] = []
         rng = np.random.default_rng(self.random_state)
         for c in range(self.n_components):
             self._fit_component(views, c, rng)
+            if len(self.components_) == c:
+                break
         return self
 
     def _oof(self, X: np.ndarray, T: np.ndarray) -> np.ndarray:
@@ -179,9 +186,21 @@ class ACE:
                 for j in range(i + 1, m)
             ) / (m * (m - 1) / 2)
             self.history_.append(total)
+            previous_total = total
             if abs(total - previous) < self.tol:
                 break
             previous = total
+        if c and previous_total <= 0:
+            return
+        # Deflate new rows with coefficients fitted to predictions made as
+        # theirs are, with every row as context.
+        for i in range(m):
+            target, _, mean, W, _ = fitted[i]
+            pred = fit_predict(self.regressor, views[i], target, views[i])
+            deflation = Deflation(self._in_sample[i])
+            pred, coef = deflation.fit_apply(pred)
+            fitted[i] = (target, coef, mean, W, deflation)
+            self._in_sample[i] = np.hstack([self._in_sample[i], (pred - mean) @ W])
         self.components_.append(fitted)
         self.scores_ = [np.hstack([s, z]) for s, z in zip(self.scores_, scores)]
 

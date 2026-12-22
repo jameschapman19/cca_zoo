@@ -229,15 +229,19 @@ class BaseModel(BaseEstimator, ABC):
             validated = _weighted_pseudo_rows(validated, weights)
         return validated
 
-    def _fit_maps_and_importances(self, views: list[np.ndarray]) -> None:
+    def _fit_maps_and_importances(
+        self, views: list[np.ndarray], scores: list[np.ndarray] | None = None
+    ) -> None:
         """Fit what ``predict``, ``inverse_transform`` and the importances need.
 
         The one pass over the centred training views after a model's own
         algorithm: least-squares maps from each view's scores, and from the
         shared latent, back to the views, and ``feature_importances_per_view_``.
         Computing them here means the fitted model keeps no training data.
+        ``scores`` replaces the encoder's scores of the training rows, for a
+        model whose encoder is optimistic on them.
         """
-        own_scores = [self._transform_view(i, v) for i, v in enumerate(views)]
+        own_scores = scores or [self._transform_view(i, v) for i, v in enumerate(views)]
         self.n_components_: int = own_scores[0].shape[1]
         # Missing entries, which the encoders see as such, are set to the
         # feature mean (zero once centred) in the regression targets.
@@ -247,7 +251,11 @@ class BaseModel(BaseEstimator, ABC):
         self._inverse_maps_ = [
             _least_squares_map(s, v) for s, v in zip(own_scores, targets)
         ]
-        latent = self._shared_latent(dict(enumerate(views)))
+        if scores is None:
+            latent = self._shared_latent(dict(enumerate(views)))
+        else:
+            xp, _ = get_namespace(*scores)
+            latent = xp.mean(xp.stack(scores), axis=0)
         self._predict_maps_ = [_least_squares_map(latent, v) for v in targets]
         self.feature_importances_per_view_: list[Any] = []
         for raw in self._feature_importances(views):

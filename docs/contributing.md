@@ -42,6 +42,12 @@ uv run pytest -m slow            # deep, probabilistic, and tree tests (requires
 uv run pytest --cov=cca_zoo      # with coverage report
 ```
 
+Tests that download model weights are skipped unless asked for:
+
+```bash
+CCA_ZOO_CHECKPOINT_TESTS=1 uv run --extra tfm pytest tests/tabular -m slow
+```
+
 ### 3. Lint and format
 
 ```bash

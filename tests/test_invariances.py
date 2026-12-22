@@ -28,6 +28,7 @@ _RANDOM_TREES = "a random start and row and column subsampling: seeds alone diff
 _MONTE_CARLO = "its posterior is estimated by sampling"
 _SHRINKAGE = "shrinkage=0.1 blends towards PLS, which depends on units"
 _RANDOM_SUBSETS = "it fits random subsets of the rows"
+_FOLDS = "its cross-fitting folds follow row positions"
 _STOCHASTIC = {
     "XGBoostCCA": _RANDOM_TREES,
     "LightGBMCCA": _RANDOM_TREES,
@@ -43,9 +44,11 @@ _STACKING_EXEMPT = {
     "RANSACCCA": _RANDOM_SUBSETS,
     "TrimmedCCA": _RANDOM_SUBSETS,
     "StochasticCCAEY": "an epoch's steps grow with the number of samples",
+    "ACECCA": "a duplicated sample in another fold predicts itself",
 }
 _ROW_ORDER_EXEMPT = {
     **_STOCHASTIC,
+    "ACECCA": _FOLDS,
     "RANSACCCA": _RANDOM_SUBSETS,
     "TrimmedCCA": _RANDOM_SUBSETS,
 }
