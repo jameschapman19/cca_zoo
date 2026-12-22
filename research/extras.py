@@ -43,10 +43,10 @@ def three_views(n: int, rng: np.random.Generator) -> list[np.ndarray]:
     """Three views of one variable, hidden additively, as an interaction, or not."""
     z = rng.standard_normal(n)
     noise = lambda: 0.5 * rng.standard_normal(n)  # noqa: E731
-    a = rng.standard_normal((n, 2))
+    a, b, c = (rng.standard_normal((n, 2)) for _ in range(3))
     first = np.column_stack([z + noise() + 1.5 * np.sin(2 * a[:, 0]), a])
-    second = np.column_stack([(z + noise()) * np.sign(a[:, 1]), a])
-    third = np.column_stack([z + noise(), a])
+    second = np.column_stack([(z + noise()) * np.sign(b[:, 1]), b])
+    third = np.column_stack([z + noise(), c])
     return [first, second, third]
 
 

@@ -249,6 +249,9 @@ def cost(data: pd.DataFrame) -> None:
     frame = data[(data.experiment == "regimes")]
     fig, axes = plt.subplots(1, 2, figsize=SIZE, layout="constrained")
     sizes = [100, 300, 1000, 3000]
+    extras = pd.read_json(HERE / "extras.jsonl", lines=True)
+    cpu = extras[extras.check == "cost"].set_index("n")
+    on_gpu = {OURS: "TFM-ACE (T4 GPU)", "DCCA-FT": "DCCA-FT (T4 GPU)"}
     for ax, column, title in zip(
         axes,
         ("fit_s", "transform_s"),
@@ -260,14 +263,19 @@ def cost(data: pd.DataFrame) -> None:
             y = medians[method].reindex(sizes)
             ax.plot(sizes, y, color=colour, marker="o", ms=5,
                     lw=2 if method in (OURS, FOREST) else 1)  # fmt: skip
-            label = "TFM-ACE" if method == OURS else method
+            label = on_gpu.get(method, method)
             ax.annotate(label, (3000, y.iloc[-1]), xytext=(6, 0),
                         textcoords="offset points", va="center", size=9)  # fmt: skip
+        ax.plot(sizes, cpu[column].reindex(sizes), color=BLUE, marker="o",
+                ms=5, lw=2, ls="--")  # fmt: skip
+        ax.annotate("TFM-ACE (4 CPU cores)", (3000, cpu[column].loc[3000]),
+                    xytext=(6, 0), textcoords="offset points", va="center",
+                    size=9)  # fmt: skip
         ax.set(xscale="log", yscale="log", xlabel="training rows", title=title)
         ax.set_xticks(sizes, [str(s) for s in sizes])
-        ax.set_xlim(80, 8000)
+        ax.set_xlim(80, 20000)
         ax.minorticks_off()
-    axes[0].set_ylabel("seconds, one CPU core")
+    axes[0].set_ylabel("seconds (CPU methods: one core)")
     save(fig, "cost")
 
 
