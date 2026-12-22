@@ -377,6 +377,44 @@ def components() -> None:
     save(fig, "components")
 
 
+def four() -> None:
+    """Four components against their known correlations."""
+    data = pd.read_json(HERE / "extras.jsonl", lines=True)
+    data = data[data.check == "four"]
+    methods = [
+        ("ACECCA", "ACECCA, spline deflation", BLUE),
+        ("ACECCA-projection", "ACECCA, projection", ORANGE),
+        ("GAMCCA", "GAMCCA", AQUA),
+        ("CCA", "CCA", INK),
+    ]
+    methods = [m for m in methods if m[0] in set(data.method)]
+    offsets = np.linspace(-0.27, 0.27, len(methods))
+    fig, axes = plt.subplots(1, 2, figsize=SIZE, sharey=True, layout="constrained")
+    for ax, (design, title) in zip(
+        axes,
+        [
+            ("gaussian", "Gaussian pairs under monotone warps"),
+            ("nonlinear", "four unrelated nonlinear associations"),
+        ],
+    ):
+        cell = data[data.design == design]
+        for offset, (method, label, colour) in zip(offsets, methods):
+            found = np.array(cell[cell.method == method]["corr"].tolist())
+            for k in range(4):
+                m, h = interval(pd.Series(found[:, k]))
+                ax.errorbar(k + offset, m, h, color=colour, marker="o", ms=7,
+                            capsize=3, label=label if k == 0 else None)  # fmt: skip
+        for k, value in enumerate((0.8, 0.7, 0.6, 0.5)):
+            ax.hlines(value, k - 0.38, k + 0.38, color=INK, ls=":",
+                      label="truth" if k == 0 else None)  # fmt: skip
+        ax.set_xticks(range(4), ["first", "second", "third", "fourth"])
+        ax.set_title(title, size=12)
+    axes[0].set_ylabel("held-out correlation of each component")
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="outside lower center",
+               ncol=len(methods) + 1)  # fmt: skip
+    save(fig, "four")
+
+
 def main() -> None:
     """Draw every figure the results allow."""
     OUT.mkdir(exist_ok=True)
@@ -390,6 +428,7 @@ def main() -> None:
             figure(data)
     extras()
     components()
+    four()
 
 
 if __name__ == "__main__":
