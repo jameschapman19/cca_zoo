@@ -42,8 +42,9 @@ def _synthetic_jobs() -> list[Job]:
             out += _cross("regimes", synthetic(kind, n), ALL)
     for kind in ("linear", "additive"):
         for p in (5, 50, 500, 2500):
-            drop = {"DCCA-FT"} if p >= 500 else set()
-            drop |= {"GAMCCA"} if p >= 2500 else set()
+            # Attention over 500 tokens is too slow here, and GAMCCA's spline
+            # basis (10 columns a feature) exhausts memory.
+            drop = {"DCCA-FT", "GAMCCA"} if p >= 500 else set()
             methods = [m for m in ALL if m not in drop]
             out += _cross("width", synthetic(kind, 300, p), methods)
     for n in (300, 1000):

@@ -360,7 +360,7 @@ def evaluate(name: str, train: Views, test: Views, seed: int) -> dict[str, float
     transform_s = time.perf_counter() - start
     result = {
         "corr": float(heldout_corr(*scores)[0]),
-        "p": permutation_p(scores[0][:, 0], scores[1][:, 0], seed),
+        "p_value": permutation_p(scores[0][:, 0], scores[1][:, 0], seed),
         "fit_s": fit_s,
         "transform_s": transform_s,
     }

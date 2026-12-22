@@ -230,9 +230,9 @@ def null(data: pd.DataFrame) -> None:
     left.invert_yaxis()
     left.axvline(0, color=INK, lw=1)
     left.set_xlabel("mean held-out correlation, independent views")
-    ours = frame[frame.method == OURS]["p"].sort_values()
+    ours = frame[frame.method == OURS]["p_value"].sort_values()
     for values, colour, label in (
-        (frame["p"].sort_values(), INK, f"all methods ({len(frame)} fits)"),
+        (frame["p_value"].sort_values(), INK, f"all methods ({len(frame)} fits)"),
         (ours, BLUE, f"TFM-ACE ({len(ours)} fits)"),
     ):
         right.step(values, np.arange(1, len(values) + 1) / len(values), color=colour,
