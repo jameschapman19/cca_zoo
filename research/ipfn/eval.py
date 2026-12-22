@@ -50,7 +50,7 @@ from torch import Tensor
 from torch.nn.functional import one_hot
 
 LOG_2PI = math.log(2 * math.pi)
-SLICE = 512  # grown contexts scored at once by expected_information_gain
+SLICE = 512  # contexts per forward pass when imagining and scoring EIG rows
 
 
 def oracle_nll(task: Task) -> Tensor:
@@ -495,7 +495,10 @@ def imagine_rows(
         if not bool(active.any()):
             break
         query = with_query(task, values, intervened, observed, target)
-        draw = model.bar.sample(model(query)[:, 0], generator)
+        # In slices: EIG imagines thousands of rows at once.
+        parts = torch.arange(b, device=value.device).split(SLICE)
+        logits = torch.cat([model(take(query, part))[:, 0] for part in parts])
+        draw = model.bar.sample(logits, generator)
         hot = one_hot(target, D).bool() & active[:, None]
         values = torch.where(hot, draw[:, None], values)
         observed = observed | hot

@@ -30,7 +30,9 @@ do-density. Policies:
   do.
 
 Panels as in Exp 1: unconfounded SCMs, and confounded SCMs whose target pair the
-confounder biases. Writes ``results/m5/exp2_PANEL_SHARD.json``; ``--plot``
+confounder biases. The third panel, ``prior``, takes tasks as the prior draws them:
+only there is greedy EIG the best first choice for a coherent, calibrated model.
+Writes ``results/m5/exp2_PANEL_SHARD.json``; ``--plot``
 merges the shards into ``results/m5/exp2.json`` and ``results/m5/exp2.png``.
 """
 
@@ -58,7 +60,7 @@ from prior import (
 from experiments.exp1 import GRID, INK, MUTED, _git_commit, backdoor_bias, load
 
 OUT = Path(__file__).resolve().parents[1] / "results" / "m5"
-PANELS = ("unconfounded", "confounded")
+PANELS = ("unconfounded", "confounded", "prior")
 POLICIES = ("active", "entropy", "true_rows", "true_gain", "random", "direct")
 CHOOSERS = {  # policy: (score, whose rows)
     "active": ("kl", "imagined"),
@@ -105,6 +107,8 @@ def panel_tasks(prior: PriorConfig, config: Exp2Config, panel: str) -> Task:
     confounded = pool.scm.confounded
     if panel == "unconfounded":
         keep = ~confounded
+    elif panel == "prior":
+        keep = torch.ones_like(confounded)
     else:
         keep = confounded & (backdoor_bias(pool)[:, 0].abs() > config.biased)
     index = keep.nonzero()[:, 0]
@@ -239,6 +243,7 @@ def plot(summary: dict, budget: int, title: str, path: Path) -> None:
     titles = {
         "unconfounded": "No hidden confounder",
         "confounded": "Hidden confounder that biases the target",
+        "prior": "Tasks as the prior draws them",
     }
     steps = list(range(budget + 1))
     policies = [p for p in POLICIES if p in summary[panels[0]]]
@@ -275,6 +280,7 @@ def main() -> None:
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--tasks", type=int, default=Exp2Config.tasks)
     parser.add_argument("--imagined", type=int, default=Exp2Config.imagined)
+    parser.add_argument("--budget", type=int, default=Exp2Config.budget)
     parser.add_argument(
         "--policies",
         nargs="+",
@@ -285,7 +291,9 @@ def main() -> None:
     parser.add_argument("--title", default="Choosing experiments by expected gain")
     parser.add_argument("--out", type=Path, default=OUT, help="results folder")
     args = parser.parse_args()
-    config = replace(Exp2Config(), tasks=args.tasks, imagined=args.imagined)
+    config = replace(
+        Exp2Config(), tasks=args.tasks, imagined=args.imagined, budget=args.budget
+    )
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
     if args.plot:
@@ -295,7 +303,7 @@ def main() -> None:
                   "commits": sorted({s["commit"] for s in shards}),
                   "summary": summary}  # fmt: skip
         (out / "exp2.json").write_text(json.dumps(record, indent=1))
-        plot(summary, config.budget, args.title, out / "exp2.png")
+        plot(summary, shards[0]["config"]["budget"], args.title, out / "exp2.png")
         return
     policies = tuple(args.policies)
     result = run(args.checkpoint, config, args.panel, args.shard, args.shards, policies)
