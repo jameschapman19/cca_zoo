@@ -219,7 +219,6 @@ def cost() -> None:
 
 if __name__ == "__main__":
     torch.set_num_threads(4)
-    for name in sys.argv[1:] or ["cost", "components", "multiview", "four", "rule"]:
-        {"cost": cost, "components": components, "multiview": multiview, "four": four}[
-            name
-        ]()
+    checks = [cost, components, multiview, four, rule]
+    for name in sys.argv[1:] or [check.__name__ for check in checks]:
+        {check.__name__: check for check in checks}[name]()
