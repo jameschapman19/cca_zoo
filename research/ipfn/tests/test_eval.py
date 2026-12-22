@@ -188,3 +188,29 @@ def test_drift_loss_matches_drift(rows: str) -> None:
     assert torch.allclose(loss.detach(), stats["kl"] - stats["noise"], atol=1e-6)
     loss.sum().backward()
     assert all(p.grad is not None for p in model.parameters())
+
+
+def test_exact_nll_and_true_rows() -> None:
+    """The exact NLL matches a large sample, and the true-row scores are finite."""
+    from eval import exact_nll, expected_information_gain
+    from model import InterventionalPFN, ModelConfig, prior_borders
+
+    config = replace(PriorConfig(), queries=3, samples=20_000, max_mask=0.0,
+                     query_reveal=0.0)  # fmt: skip
+    generator = torch.Generator().manual_seed(5)
+    task = sample_tasks(config, 4, generator, rows=30)
+    small = ModelConfig(d_model=32, layers=1, heads=2, ff=64, bins=20)
+    torch.manual_seed(0)
+    borders = prior_borders(task.query_samples, small.bins)
+    model = InterventionalPFN(small, borders).eval()
+    with torch.no_grad():
+        exact = exact_nll(model, model(task), task, points=512)
+        sampled = -model.log_prob(task).mean(-1)
+    assert torch.allclose(exact, sampled, atol=0.03)
+    slot = task.query_intervened[:, 0].int().argmax(-1)
+    slots = torch.stack([slot, task.query_target[:, 0]], -1)
+    for form in ("kl", "truth"):
+        gain = expected_information_gain(
+            model, task, slots, torch.ones(4, 2), 3, generator, form, "true"
+        )
+        assert gain.shape == (4, 2) and bool(torch.isfinite(gain).all())

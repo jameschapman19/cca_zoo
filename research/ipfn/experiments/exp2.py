@@ -20,6 +20,10 @@ do-density. Policies:
 - **entropy**: as active, but scoring each candidate by the expected drop in
   the entropy of the target predictive, the model's own expected gain in log
   score. It equals active's score when the model's updates are coherent.
+- **true_rows**: as active, but each candidate's rows come from the true SCM, so
+  the model's beliefs about outcomes no longer matter, only its score.
+- **true_gain**: true rows, scored by the true expected drop in the model's NLL:
+  the best greedy one-step choice for this model. A diagnostic, like true_rows.
 - **random**: a uniformly random candidate from the same grid.
 - **direct**: always the target's own cause, at the grid's extremes in turn. It
   is what a learner who already knew that this was the experiment to run would
@@ -55,13 +59,21 @@ from experiments.exp1 import GRID, INK, MUTED, _git_commit, backdoor_bias, load
 
 OUT = Path(__file__).resolve().parents[1] / "results" / "m5"
 PANELS = ("unconfounded", "confounded")
-POLICIES = ("active", "entropy", "random", "direct")
-CHOOSERS = {"active": "kl", "entropy": "entropy"}
-COLOURS = {"active": "#257de0", "entropy": "#1baf7a", "random": "#7a7a7a",
+POLICIES = ("active", "entropy", "true_rows", "true_gain", "random", "direct")
+CHOOSERS = {  # policy: (score, whose rows)
+    "active": ("kl", "imagined"),
+    "entropy": ("entropy", "imagined"),
+    "true_rows": ("kl", "true"),
+    "true_gain": ("truth", "true"),
+}
+COLOURS = {"active": "#257de0", "entropy": "#1baf7a", "true_rows": "#8a4fd3",
+           "true_gain": "#1baf7a", "random": "#7a7a7a",
            "direct": "#f47230"}  # fmt: skip
 NAMES = {
     "active": "active: highest expected information gain",
     "entropy": "active, entropy form: largest expected drop in entropy",
+    "true_rows": "true outcomes, model's score",
+    "true_gain": "true outcomes, true score",
     "random": "random experiment",
     "direct": "direct: always the target's cause, at ±3 sd",
 }
@@ -130,7 +142,7 @@ def choose(
     values = grid.repeat(D).expand(b, -1)
     safe = torch.where(present, slots, torch.zeros_like(slots))
     gain = expected_information_gain(
-        model, task, safe, values, config.imagined, generator, CHOOSERS[policy]
+        model, task, safe, values, config.imagined, generator, *CHOOSERS[policy]
     )
     best = gain.masked_fill(~present, -torch.inf).argmax(-1)
     rows = torch.arange(b)

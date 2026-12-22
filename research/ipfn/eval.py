@@ -41,6 +41,7 @@ from prior import (
     first_plain_query,
     one_query_each,
     repeat_tasks,
+    run_experiment,
     with_query,
 )
 from scipy.special import gammaln, logsumexp
@@ -500,6 +501,23 @@ def imagine_rows(
     return values, intervened, observed
 
 
+def exact_nll(
+    model: torch.nn.Module, logits: Tensor, task: Task, points: int = 32
+) -> Tensor:
+    """(b, q) NLL of the predictives ``logits`` under the exact do-densities.
+
+    Averaged over ``points`` equally likely quantiles of each do-density, so it
+    is deterministic and shares no draws with ``task.query_samples``.
+    """
+    assert logits.shape[:2] == task.oracle_mean.shape, logits.shape
+    level = (torch.arange(points, device=logits.device) + 0.5) / points
+    z = torch.special.ndtri(level)
+    total = torch.zeros_like(task.oracle_mean)
+    for point in z:
+        total += model.bar.log_prob(logits, task.oracle_mean + point * task.oracle_sd)
+    return -total / points
+
+
 @torch.no_grad()
 def expected_information_gain(
     model: torch.nn.Module,
@@ -509,6 +527,7 @@ def expected_information_gain(
     imagined: int,
     generator: torch.Generator,
     form: str = "kl",
+    rows: str = "imagined",
 ) -> Tensor:
     """(b, C) EIG of candidate interventions about each task's queries.
 
@@ -519,6 +538,12 @@ def expected_information_gain(
     coherent, mean_m p(y | D + r_m) = p(y | D); otherwise they differ by
     sum_k (mean_m p_mk - p_0k) * (-log density of p_0 in bin k).
 
+    Two diagnostics replace a belief of the model with the truth. With
+    ``rows="true"`` the M rows come from the true SCM. With ``form="truth"`` a row
+    is worth the drop in NLL it causes under the exact do-density
+    (``exact_nll``). Both together are the best greedy one-step choice for this
+    model, up to Monte Carlo noise in the M rows.
+
     Args:
         model: the PFN.
         task: b tasks; their queries are the targets.
@@ -526,20 +551,29 @@ def expected_information_gain(
         values: (b, C) candidate do-values, standardised.
         imagined: M, imagined rows per candidate.
         generator: random source.
-        form: "kl" or "entropy".
+        form: "kl", "entropy" or "truth".
+        rows: "imagined" by the model or "true".
     """
     b, c = slots.shape
     assert values.shape == (b, c), values.shape
-    assert form in ("kl", "entropy"), form
+    assert form in ("kl", "entropy", "truth"), form
+    assert rows in ("imagined", "true"), rows
     assert bool(task.present.gather(-1, slots).all()), "candidate on an absent slot"
     base = model(task)
     q, k = base.shape[1:]
     many = repeat_tasks(task, c * imagined)
     slot = slots.repeat_interleave(imagined, 1).reshape(-1)
     value = values.repeat_interleave(imagined, 1).reshape(-1)
-    row, intervened, observed = imagine_rows(model, many, slot, value, generator)
-    grown = append_rows(many, row[:, None], intervened[:, None], observed[:, None])
-    updated = model(grown).view(b, c, imagined, q, k)
+    if rows == "true":
+        grown = append_rows(many, *run_experiment(many, slot, value, generator))
+    else:
+        row, hot, observed = imagine_rows(model, many, slot, value, generator)
+        grown = append_rows(many, row[:, None], hot[:, None], observed[:, None])
+    updated = model(grown)
+    if form == "truth":
+        after = exact_nll(model, updated, grown).view(b, c, imagined, q)
+        return exact_nll(model, base, task).mean(-1)[:, None] - after.mean((2, 3))
+    updated = updated.view(b, c, imagined, q, k)
     if form == "entropy":
         after = model.bar.entropy(updated).mean((2, 3))
         return model.bar.entropy(base).mean(-1)[:, None] - after
