@@ -81,8 +81,15 @@ method fails; ACE was screened to 100 features there.
 is below 0.05. Training scores remain slightly optimistic (0.13), so a p-value must use
 held-out rows.
 
-**Components.** The second is unreliable: 0.39 where the truth is 0.81, and it does not
-improve with more iterations.
+**Components.** Extracted one at a time, each deflated against spline functions of the
+earlier scores, so that component k is a new association and not a transform of an
+earlier one. At 1,000 rows, 5 seeds, held-out second component (truth): two nonlinear
+associations 0.55 (0.6), warped Gaussian 0.37 (0.5), a single association 0.01 (0).
+Extracting both at once gives 0.56, 0.39 and 0.59: deflation does not improve recovery of
+a real second association, it stops the square of the first being reported as one.
+GAMCCA and CCA, untuned, reach 0.19 or less. One component is unchanged; above one, the
+reduction to CCA holds only up to the spline's fit to noise. A real association that is
+a smooth function of an earlier score is excluded.
 
 **Three views** (one design of ours, untuned baselines, ceiling 0.8): 0.74, against
 GAMCCA 0.42 and MCCA 0.20.
