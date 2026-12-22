@@ -126,7 +126,9 @@ def added(earlier: np.ndarray, new: np.ndarray, target: np.ndarray) -> list[floa
     for X in (earlier, np.column_stack([earlier, new])):
         pred = np.empty(len(target))
         for train, test in KFold(5, shuffle=True, random_state=0).split(X):
-            pred[test] = fit_predict(_tfm(), X[train], target[train], X[test])
+            pred[test] = fit_predict(_tfm(), X[train], target[train, None], X[test])[
+                :, 0
+            ]
         errors.append((target - pred) ** 2)
     drop = errors[0] - errors[1]
     z = drop.mean() / drop.std(ddof=1) * np.sqrt(len(drop))
