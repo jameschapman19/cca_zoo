@@ -15,6 +15,7 @@ from tabicl import TabICLRegressor
 
 from cca_zoo.gam import GAMCCA
 from cca_zoo.linear import CCA, MCCA
+from cca_zoo.tabular import ACECCA
 
 OUT = Path(__file__).parent / "extras.jsonl"
 
@@ -59,6 +60,59 @@ def components() -> None:
                 corr += [0.0] * (2 - len(corr))
                 emit(check="components", design=name, seed=seed, method=method,
                      corr=corr)  # fmt: skip
+
+
+RHO4 = np.array([0.8, 0.7, 0.6, 0.5])
+
+
+def four_gaussian(rng: np.random.Generator, n: int) -> tuple[list, np.ndarray]:
+    """Four Gaussian pairs under monotone warps, and view 1's latents.
+
+    The maximal correlations are exactly RHO4, and the product of the first two
+    pairs correlates at 0.56, more than the fourth.
+    """
+    u = rng.standard_normal((n, 4))
+    v = RHO4 * u + np.sqrt(1 - RHO4**2) * rng.standard_normal((n, 4))
+    a = np.column_stack([np.exp(u), rng.standard_normal((n, 4))])
+    b = np.column_stack([v**3, rng.standard_normal((n, 4))])
+    return [a, b], u
+
+
+def four_nonlinear(rng: np.random.Generator, n: int) -> tuple[list, np.ndarray]:
+    """Four unrelated nonlinear associations of roughly RHO4, and their values."""
+    x = rng.uniform(-2, 2, (n, 4))
+    h = np.column_stack(
+        [x[:, 0] ** 2, np.cos(2 * x[:, 1]), np.sin(1.5 * x[:, 2]), np.abs(x[:, 3])]
+    )
+    h = (h - h.mean(0)) / h.std(0)
+    y = h + np.sqrt(1 / RHO4**2 - 1) * rng.standard_normal((n, 4))
+    a = np.column_stack([x, rng.standard_normal((n, 4))])
+    b = np.column_stack([y, rng.standard_normal((n, 4))])
+    return [a, b], h
+
+
+def four() -> None:
+    """Four components: whether each association comes back, in order."""
+    for seed in range(5):
+        for name, design in [
+            ("gaussian", four_gaussian),
+            ("nonlinear", four_nonlinear),
+        ]:
+            views, truth = design(np.random.default_rng(seed), 3000)
+            train, test = [v[:1000] for v in views], [v[1000:] for v in views]
+            fitted = {
+                "ACECCA": ACECCA(4, random_state=seed).fit(train),
+                "GAMCCA": GAMCCA(4).fit(train),
+                "CCA": CCA(4).fit(train),
+            }
+            for method, model in fitted.items():
+                first, second = model.transform(test)
+                k = first.shape[1]
+                corr = heldout_corr(first, second).tolist() + [0.0] * (4 - k)
+                # |correlation| of each component (row) with each latent.
+                match = np.abs(np.corrcoef(first.T, truth[1000:].T)[:k, k:])
+                emit(check="four", design=name, seed=seed, method=method, corr=corr,
+                     match=match.tolist())  # fmt: skip
 
 
 def three_views(n: int, rng: np.random.Generator) -> list[np.ndarray]:
@@ -115,5 +169,7 @@ def cost() -> None:
 
 if __name__ == "__main__":
     torch.set_num_threads(4)
-    for name in sys.argv[1:] or ["cost", "components", "multiview"]:
-        {"cost": cost, "components": components, "multiview": multiview}[name]()
+    for name in sys.argv[1:] or ["cost", "components", "multiview", "four"]:
+        {"cost": cost, "components": components, "multiview": multiview, "four": four}[
+            name
+        ]()
