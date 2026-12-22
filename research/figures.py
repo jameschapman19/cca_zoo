@@ -130,7 +130,7 @@ def width(data: pd.DataFrame) -> None:
         lines(frame[frame.kind == kind], "p", [5, 10, 50, 500, 2500], ax)
         ax.axhline(0.6, color=INK, ls=":", lw=1.2)
         ax.axvline(100, color=INK, lw=0.8)
-        ax.text(110, 0.02, "screened to 100\nfor ACE beyond here", color=INK, size=10)
+        ax.text(110, 0.48, "screened to 100\nfor ACE beyond here", color=INK, size=10)
         ax.set_title(f"{kind.capitalize()} signal, 300 rows")
         ax.set_xlabel("features in view 1")
     axes[0].set_ylabel("held-out canonical correlation")
@@ -244,6 +244,16 @@ def null(data: pd.DataFrame) -> None:
     save(fig, "null")
 
 
+def spread(ends: dict[str, float], gap: float) -> dict[str, float]:
+    """Heights of end-of-line labels on a log axis, at least ``gap`` decades apart."""
+    out: dict[str, float] = {}
+    floor = -np.inf
+    for label, y in sorted(ends.items(), key=lambda item: item[1]):
+        floor = max(np.log10(y), floor + gap)
+        out[label] = 10**floor
+    return out
+
+
 def cost(data: pd.DataFrame) -> None:
     """Run time."""
     frame = data[(data.experiment == "regimes")]
@@ -258,24 +268,25 @@ def cost(data: pd.DataFrame) -> None:
         ("fit, including tuning", "transform of 2,000 rows"),
     ):
         medians = frame.groupby(["method", "n"])[column].median()
+        ends = {}
         for method in ORDER:
             colour = {OURS: BLUE, FOREST: ORANGE}.get(method, GREY)
             y = medians[method].reindex(sizes)
             ax.plot(sizes, y, color=colour, marker="o", ms=5,
                     lw=2 if method in (OURS, FOREST) else 1)  # fmt: skip
-            label = on_gpu.get(method, method)
-            ax.annotate(label, (3000, y.iloc[-1]), xytext=(6, 0),
-                        textcoords="offset points", va="center", size=9)  # fmt: skip
+            ends[on_gpu.get(method, method)] = y.iloc[-1]
         ax.plot(sizes, cpu[column].reindex(sizes), color=BLUE, marker="o",
                 ms=5, lw=2, ls="--")  # fmt: skip
-        ax.annotate("TFM-ACE (4 CPU cores)", (3000, cpu[column].loc[3000]),
-                    xytext=(6, 0), textcoords="offset points", va="center",
-                    size=9)  # fmt: skip
+        ends["TFM-ACE (4 CPU cores)"] = cpu[column].loc[3000]
         ax.set(xscale="log", yscale="log", xlabel="training rows", title=title)
+        low, high = np.log10(ax.get_ylim())
+        for label, height in spread(ends, (high - low) / 32).items():
+            ax.annotate(label, (3000, height), xytext=(6, 0),
+                        textcoords="offset points", va="center", size=9)  # fmt: skip
         ax.set_xticks(sizes, [str(s) for s in sizes])
         ax.set_xlim(80, 20000)
         ax.minorticks_off()
-    axes[0].set_ylabel("seconds (CPU methods: one core)")
+    axes[0].set_ylabel("seconds (one CPU core unless labelled)")
     save(fig, "cost")
 
 
@@ -292,7 +303,7 @@ def ablation(data: pd.DataFrame) -> None:
     }
     fig, axes = plt.subplots(1, 4, figsize=SIZE, sharey=True, layout="constrained")
     for ax, ((kind, rho), title) in zip(axes, titles.items()):
-        cell = frame[(frame.kind == kind) & (frame.rho == rho)]
+        cell = frame[(frame.kind == kind) & np.isclose(frame.rho, rho)]
         for y, name in enumerate(names):
             g = cell[cell.method == name]
             for column, face, label in (
@@ -312,6 +323,37 @@ def ablation(data: pd.DataFrame) -> None:
     save(fig, "ablation")
 
 
+def extras() -> None:
+    """Three views, and a second component."""
+    data = pd.read_json(HERE / "extras.jsonl", lines=True)
+    fig, (left, right) = plt.subplots(1, 2, figsize=SIZE, layout="constrained")
+    views = data[data.check == "multiview"]
+    for y, (method, colour) in enumerate(
+        [("TFM-ACE", BLUE), ("GAMCCA", INK), ("MCCA", INK)]
+    ):
+        m, h = interval(views[views.method == method]["corr"])
+        left.errorbar(m, y, xerr=h, color=colour, marker="o", ms=7, capsize=3)
+    left.axvline(0.8, color=INK, ls=":", lw=1.2)
+    left.set_yticks(range(3), ["TFM-ACE", "GAMCCA", "MCCA"])
+    left.set_ylim(2.5, -0.5)
+    left.set_xlim(0, 0.9)
+    left.set_title("Three views, 300 rows (ceiling 0.8)", size=12)
+    left.set_xlabel("mean pairwise held-out correlation")
+    found = np.array(data[data.check == "components"]["corr"].tolist())
+    for k, truth in enumerate((0.9, 0.81)):
+        m, h = interval(pd.Series(found[:, k]))
+        right.errorbar(k, m, h, color=BLUE, marker="o", ms=7, capsize=3,
+                       label="TFM-ACE, held-out" if k == 0 else None)  # fmt: skip
+        right.hlines(truth, k - 0.25, k + 0.25, color=INK, ls=":",
+                     label="truth" if k == 0 else None)  # fmt: skip
+    right.set_xticks([0, 1], ["first component", "second component"])
+    right.set_xlim(-0.5, 1.5)
+    right.set_ylim(0, 1)
+    right.set_title("Gaussian views under transforms, 1,000 rows", size=12)
+    right.legend(loc="lower left")
+    save(fig, "extras")
+
+
 def main() -> None:
     """Draw every figure the results allow."""
     OUT.mkdir(exist_ok=True)
@@ -323,6 +365,7 @@ def main() -> None:
             needed = {"regimes"}
         if needed <= present:
             figure(data)
+    extras()
 
 
 if __name__ == "__main__":

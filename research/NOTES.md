@@ -55,3 +55,43 @@ a new one.
    baseline by more than seed noise.
 2. The same algorithm with a random forest does as well, so the TFM adds nothing.
 3. Held-out correlation on independent views does not centre on zero.
+
+## What the prototype showed (`bash research/run.sh`; 3,210 fits, 10+ seeds)
+
+**Stability.** Cross-fitting is not enough once iterated. On noise each fold predicts its
+context mean, whitening scales those constants to unit variance, and the next regression
+learns the fold pattern. Subtracting each test fold's mean prediction takes the training
+correlation on noise from 0.69 to 0.13. Starting from view 2's principal components
+rather than at random raises interaction from 0.10 to 0.22 and additive from 0.42 to 0.47
+at 300 rows. In-sample regression gives training correlations of 0.94-1.00 whatever the
+truth.
+
+**Against criterion 1.** With 1,000+ rows and 10 features it matches the best baseline on
+linear signal and beats all on additive (0.59 v 0.54 at 1,000) and interaction (0.56 v
+0.29 at 1,000; 0.59 v 0.48 at 3,000). At 100 rows it loses on linear (0.25 v 0.44) and
+additive. At 300 it ties on linear and additive; interaction succeeds on only 5 of 10
+seeds. It loses to GAMCCA when the distortion is a per-feature transform. On real data it
+wins five of six cells by at most 0.009 and ties on breast TCGA. At 500+ features every
+method fails; ACE was screened to 100 features there.
+
+**Criterion 2.** A forest in the same loop is well behind, except on the warped views at
+300 rows. The TFM is doing the work.
+
+**Criterion 3.** Held-out correlation on noise is -0.001 and 1 of 60 permutation p-values
+is below 0.05. Training scores remain slightly optimistic (0.13), so a p-value must use
+held-out rows.
+
+**Components.** The second is unreliable: 0.39 where the truth is 0.81, and it does not
+improve with more iterations.
+
+**Three views** (one design of ours, untuned baselines, ceiling 0.8): 0.74, against
+GAMCCA 0.42 and MCCA 0.20.
+
+**Cost.** 40-180 s to fit on four CPU cores, 2.5-9 s to transform 2,000 rows. Batched
+permutation importance is 5-7 times faster than one call per feature (24 s at 100).
+
+## Limits of the evidence
+
+One design per signal type, correlation 0.6. Width was varied only at 300 rows. The
+winning regime was read off the grid, not chosen beforehand. TFM-ACE had one
+configuration against eight per baseline.
