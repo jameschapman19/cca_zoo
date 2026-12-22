@@ -127,6 +127,11 @@ class ACECCA(BaseModel):
         n_iter_: Most sweeps over the views taken by any component.
 
     References:
+        Blau, Y. & Michaeli, T. (2017). Non-redundant spectral
+        dimensionality reduction. arXiv:1612.03412. Requires each coordinate
+        to be unpredictable from the earlier ones; the spline deflation here
+        approximates that.
+
         Breiman, L. & Friedman, J. H. (1985). Estimating optimal
         transformations for multiple regression and correlation. *JASA*, 80,
         580-598.
