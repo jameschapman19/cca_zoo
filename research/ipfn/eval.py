@@ -58,9 +58,8 @@ def oracle_nll(task: Task) -> Tensor:
 
     In the task's standardised units, averaged over each query's samples.
     """
-    sd = task.oracle_sd[..., None]
-    z = (task.query_samples - task.oracle_mean[..., None]) / sd
-    return (0.5 * z**2 + sd.log() + 0.5 * LOG_2PI).mean(-1)
+    assert bool(torch.isfinite(task.oracle_log_prob).all()), "tasks have no oracle"
+    return -task.oracle_log_prob.mean(-1)
 
 
 def ks_statistic(samples: Tensor, mean: Tensor, sd: Tensor) -> Tensor:
@@ -515,6 +514,7 @@ def exact_nll(
     is deterministic and shares no draws with ``task.query_samples``.
     """
     assert logits.shape[:2] == task.oracle_mean.shape, logits.shape
+    assert not task.scm.curved, "do-densities are Gaussian only for linear SCMs"
     level = (torch.arange(points, device=logits.device) + 0.5) / points
     z = torch.special.ndtri(level)
     total = torch.zeros_like(task.oracle_mean)

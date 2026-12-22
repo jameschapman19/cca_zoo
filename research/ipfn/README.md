@@ -487,3 +487,38 @@ model (`python -m experiments.exp2 ... --panel prior --budget 2`):
   shows up on a selected 6% of tasks, not on average.
 - **It is still a real weakness if biasing confounders are common in use.** The remedy
   would then be a prior that holds more of them, not a coherence penalty.
+
+## Milestone 7: curved systems and more hidden causes (design)
+
+**Question.** Do milestones 3 and 5 survive when the systems aren't linear? The model
+keeps its size (0.83M parameters, up to 5 variables); only the training systems change.
+
+**The `curved` prior** (`prior.CURVED`).
+- Each edge carries a random smooth curve, from nearly straight to strongly bent or
+  humped. Noise and the confounder stay additive and Gaussian.
+- 60% of tasks have a hidden confounder, against 30% before.
+- The exact do-density is a Monte Carlo mixture over simulated rows. It matches the
+  closed form on linear SCMs, and held-out samples on curved ones (`tests/test_curved.py`).
+
+**Run.** Fine-tune the milestone 5 model on curved tasks: 70,000 steps, batch 32,
+learning rate 2e-4, half the queries revealing cells.
+
+**Baseline.** The linear-trained model on curved validation tasks (3 steps into
+fine-tuning, so nearly unchanged), nats above the exact answer:
+
+| | unconfounded | confounded |
+|---|---|---|
+| observational, 200 rows | 0.150 | 0.187 |
+| half interventional, 200 rows | 0.083 | 0.091 |
+
+**What would count as success**, set before the run:
+1. *Learning.* With half-interventional contexts of 200 rows, the excess falls by at
+   least a third on both kinds of task.
+2. *Interventions still matter.* On confounded tasks, half-interventional contexts
+   beat observational ones of the same size by more than 2 SE.
+3. *Choosing still works.* On tasks as the prior draws them, active beats random by
+   more than 2 SE after one experiment and doesn't trail direct by more than 2 SE.
+4. *No forgetting.* On linear tasks, the excess rises by less than 0.02 nats.
+
+**Limit.** Curves and confounding change together, so a gain can't be credited to
+either one alone.

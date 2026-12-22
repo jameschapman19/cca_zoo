@@ -34,10 +34,11 @@ With ``--ban-cause`` no policy but direct may intervene on the target's cause, s
 active has to find a substitute experiment and direct shows what the ban costs.
 
 Panels as in Exp 1: unconfounded SCMs, and confounded SCMs whose target pair the
-confounder biases. The third panel, ``prior``, takes tasks as the prior draws them:
-only there is greedy EIG the best first choice for a coherent, calibrated model.
-Writes ``results/m5/exp2_PANEL_SHARD.json``; ``--plot``
-merges the shards into ``results/m5/exp2.json`` and ``results/m5/exp2.png``.
+confounder biases (for curved SCMs, judged on their linear twin). The third panel,
+``prior``, takes tasks as the prior draws them: only there is greedy EIG the
+best first choice for a coherent, calibrated model. Writes
+``results/m5/exp2_PANEL_SHARD.json``; ``--plot`` merges the shards into
+``results/m5/exp2.json`` and ``results/m5/exp2.png``.
 """
 
 from __future__ import annotations
@@ -103,6 +104,7 @@ class Exp2Config:
     pool: int = 8192
     biased: float = 0.1
     seed: int = 40_000
+    oracle_draws: int = 8192
     ban_cause: bool = False
 
 
@@ -118,13 +120,16 @@ def panel_tasks(prior: PriorConfig, config: Exp2Config, panel: str) -> Task:
     elif panel == "prior":
         keep = torch.ones_like(confounded)
     else:
-        keep = confounded & (backdoor_bias(pool)[:, 0].abs() > config.biased)
+        straight = replace(pool, scm=pool.scm.straightened())
+        keep = confounded & (backdoor_bias(straight)[:, 0].abs() > config.biased)
     index = keep.nonzero()[:, 0]
     assert len(index) >= config.tasks, f"only {len(index)} {panel} tasks in the pool"
     tasks = take(pool, index[: config.tasks])
     unit = torch.linspace(-1, 1, config.targets)
     spread = prior.value_spread
-    return fixed_queries(tasks, unit, config.samples, spread, generator)
+    return fixed_queries(
+        tasks, unit, config.samples, spread, generator, config.oracle_draws
+    )
 
 
 def choose(

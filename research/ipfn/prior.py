@@ -14,6 +14,14 @@ Every task is a fresh linear-Gaussian SCM over 3-5 observed variables:
 X_j to v. v is uniform over the observational marginal's 95% range, mean
 +/- 2 sd, widened by 50% to mean +/- 3 sd.
 
+With ``mechanism="curved"`` each edge i -> j carries a random smooth curve instead
+of a line: w_ij s_i (cos(a) u + sin(a) g(u)), u = (x_i - m_i) / s_i, where m_i and
+s_i are X_i's observational mean and sd (from a pilot simulation), g is a random
+Fourier draw from a unit-variance Gaussian process with lengthscale U(1, 3), and
+a ~ U(0, pi/2) sets how far from straight the edge is. The confounder and the noise
+stay additive and Gaussian. Do-densities are then Monte Carlo mixtures
+(``_mixture_oracle``), not closed forms.
+
 The simulator runs the mechanisms in topological order. The analytic
 interventional moments (``do_moments``) come from a separate route, a matrix
 inverse of the mutilated graph, so checking one against the other tests both.
@@ -66,8 +74,12 @@ class PriorConfig:
     # eligible cell with a per-query probability ~ U(0, 1)), so the model learns
     # in-row conditionals p(X_o | do(X_c = v), X_S). Needs samples == 1.
     query_reveal: float = 0.0
-    # hook for MLP mechanisms, not implemented yet
+    # "linear" or "curved" (see the module docstring)
     mechanism: str = "linear"
+    # curved: Fourier features per edge, and simulated rows per do-density. With 0
+    # draws the oracle is NaN, which is all that training needs.
+    curve_features: int = 8
+    oracle_draws: int = 0
 
 
 # The brief's bounds let a PFN identify most effects from observational data alone
@@ -79,6 +91,10 @@ WIDENED = PriorConfig(
     noise_low=0.05,
     noise_high=2.0,
 )
+
+# Curved edges, and twice the brief's share of tasks with a hidden confounder.
+CURVED = PriorConfig(mechanism="curved", confounded_prob=0.6)
+PILOT_ROWS = 1024  # simulated rows that set a curved SCM's centres and spreads
 
 
 @dataclass
@@ -93,6 +109,11 @@ class SCM:
             variables or none.
         present: (b, D) bool.
         perm: (b, D) long, the canonical index of each slot.
+        centre: (b, D) observational means.
+        spread: (b, D) observational sds, one for absent variables.
+        bend: (b, D, D) each edge's angle a, zero for a straight line.
+        frequency: (b, D, D, J) its curve's Fourier frequencies; J = 0 if linear.
+        phase: (b, D, D, J) their phases.
     """
 
     weights: Tensor
@@ -100,6 +121,25 @@ class SCM:
     confounder: Tensor
     present: Tensor
     perm: Tensor
+    centre: Tensor
+    spread: Tensor
+    bend: Tensor
+    frequency: Tensor
+    phase: Tensor
+
+    @property
+    def curved(self) -> bool:
+        """Whether the mechanisms are curved, so the linear formulas don't hold."""
+        return self.frequency.shape[-1] > 0
+
+    def straightened(self) -> SCM:
+        """The linear SCM with the same graph, weights, noise and confounder."""
+        return replace(
+            self,
+            bend=torch.zeros_like(self.bend),
+            frequency=self.frequency[..., :0],
+            phase=self.phase[..., :0],
+        )
 
     @property
     def confounded(self) -> Tensor:
@@ -125,8 +165,9 @@ class Task:
         query_samples: (b, q, s), true samples of the outcome under the
             intervention.
         oracle_mean: (b, q), mean of the analytic do-distribution, given the
-            revealed cells.
+            revealed cells. NaN for curved SCMs unless ``oracle_draws`` > 0.
         oracle_sd: (b, q), its sd.
+        oracle_log_prob: (b, q, s), the exact log density of the samples.
         centre: (b, D), the standardisation's centre in slot order.
         scale: (b, D), its scale.
         interventional_rows: (b,) long, how many context rows are
@@ -145,6 +186,7 @@ class Task:
     query_samples: Tensor
     oracle_mean: Tensor
     oracle_sd: Tensor
+    oracle_log_prob: Tensor
     centre: Tensor
     scale: Tensor
     interventional_rows: Tensor
@@ -200,8 +242,8 @@ def sample_scms(
     config: PriorConfig, batch: int, generator: torch.Generator, device: Device = "cpu"
 ) -> SCM:
     """Draw a batch of SCMs from the prior."""
-    if config.mechanism != "linear":
-        raise NotImplementedError(f"mechanism {config.mechanism!r} doesn't exist yet")
+    if config.mechanism not in ("linear", "curved"):
+        raise ValueError(f"unknown mechanism {config.mechanism!r}")
     D = config.max_vars
     shape = (batch, D, D)
     sizes = (config.min_vars, D + 1)
@@ -226,7 +268,55 @@ def sample_scms(
     # Slots: present variables in a random order, then padding in canonical order.
     order = torch.rand(batch, D, generator=generator, device=device)
     order = order.masked_fill(~present, 2.0) + torch.arange(D, device=device) * ~present
-    return SCM(weights, noise, confounder, present, order.argsort(-1))
+    J = config.curve_features if config.mechanism == "curved" else 0
+    scm = SCM(
+        weights=weights,
+        noise=noise,
+        confounder=confounder,
+        present=present,
+        perm=order.argsort(-1),
+        centre=torch.zeros(batch, D, device=device),
+        spread=torch.ones(batch, D, device=device),
+        bend=torch.zeros(shape, device=device),
+        frequency=torch.zeros(*shape, J, device=device),
+        phase=torch.zeros(*shape, J, device=device),
+    )
+    if not scm.curved:
+        variance = observational_covariance(scm).diagonal(dim1=-2, dim2=-1)
+        return replace(scm, spread=variance.sqrt().float().masked_fill(~present, 1.0))
+    scm.bend = _uniform(shape, 0.0, math.pi / 2, generator, device)
+    length = _uniform((*shape, 1), 1.0, 3.0, generator, device)
+    normal = torch.randn(*shape, J, generator=generator, device=device)
+    scm.frequency = normal / length
+    scm.phase = _uniform((*shape, J), 0.0, 2 * math.pi, generator, device)
+    _pilot(scm, generator)
+    return scm
+
+
+def _pilot(scm: SCM, generator: torch.Generator) -> None:
+    """Set a curved SCM's centres and spreads, variable by variable, in place."""
+    b, D = scm.present.shape
+    device = scm.present.device
+    noise = torch.randn(b, PILOT_ROWS, D, generator=generator, device=device)
+    hidden = torch.randn(b, PILOT_ROWS, generator=generator, device=device)
+    x = torch.zeros_like(noise)
+    for k in range(D):
+        x[..., k] = _drive(scm, x, hidden, k) + noise[..., k] * scm.noise[:, None, k]
+        scm.centre[:, k] = x[..., k].mean(1)
+        scm.spread[:, k] = x[..., k].std(1).masked_fill(~scm.present[:, k], 1.0)
+
+
+def _drive(scm: SCM, x: Tensor, hidden: Tensor, k: int) -> Tensor:
+    """(b, n) mean of variable k given rows x of its parents and the confounder."""
+    if scm.curved:
+        spread = scm.spread[:, None]
+        u = (x - scm.centre[:, None]) / spread
+        angle = u[..., None] * scm.frequency[:, None, :, k] + scm.phase[:, None, :, k]
+        curve = angle.cos().sum(-1) * math.sqrt(2 / scm.frequency.shape[-1])
+        bend = scm.bend[:, None, :, k]
+        x = spread * (bend.cos() * u + bend.sin() * curve)
+    parents = (x * scm.weights[:, None, :, k]).sum(-1)
+    return parents + hidden * scm.confounder[:, None, k]
 
 
 def simulate(
@@ -243,6 +333,13 @@ def simulate(
     Returns:
         (b, n, D) samples, zero for absent variables.
     """
+    return _simulate(scm, intervened, value, generator)[0]
+
+
+def _simulate(
+    scm: SCM, intervened: Tensor, value: Tensor, generator: torch.Generator
+) -> tuple[Tensor, Tensor]:
+    """``simulate``'s rows, and each cell's mean given its parents and confounder."""
     b, n, D = intervened.shape
     assert scm.weights.shape == (b, D, D), (scm.weights.shape, intervened.shape)
     assert value.shape == intervened.shape, (value.shape, intervened.shape)
@@ -251,11 +348,12 @@ def simulate(
     noise = noise * scm.noise[:, None]
     hidden = torch.randn(b, n, generator=generator, device=device)
     x = torch.zeros(b, n, D, device=device)
+    mean = torch.zeros_like(x)
     for k in range(D):  # canonical order is topological
-        parents = (x * scm.weights[:, None, :, k]).sum(-1)
-        drive = parents + hidden * scm.confounder[:, None, k] + noise[..., k]
-        x[..., k] = torch.where(intervened[..., k], value[..., k], drive)
-    return x * scm.present[:, None]
+        mean[..., k] = _drive(scm, x, hidden, k)
+        free = mean[..., k] + noise[..., k]
+        x[..., k] = torch.where(intervened[..., k], value[..., k], free)
+    return x * scm.present[:, None], mean
 
 
 def _total_effects(weights: Tensor) -> Tensor:
@@ -267,6 +365,7 @@ def _total_effects(weights: Tensor) -> Tensor:
 
 def observational_covariance(scm: SCM) -> Tensor:
     """(b, D, D) analytic observational covariance, canonical order, float64."""
+    assert not scm.curved, "no closed form for curved mechanisms"
     total = _total_effects(scm.weights.double())
     from_noise = total * scm.noise.double()[..., None]
     from_hidden = (scm.confounder.double()[:, None] @ total)[:, 0]
@@ -287,6 +386,7 @@ def do_moments(
     Returns:
         mean and sd, each (b, q).
     """
+    assert not scm.curved, "no closed form for curved mechanisms"
     b, q = cause.shape
     assert value.shape == outcome.shape == (b, q), (value.shape, outcome.shape)
     D = scm.weights.shape[-1]
@@ -317,6 +417,7 @@ def do_joint(scm: SCM, cause: Tensor, value: Tensor) -> tuple[Tensor, Tensor]:
         mean (b, q, D) and covariance (b, q, D, D), canonical order, float64. The
         cause's row and column of the covariance are zero.
     """
+    assert not scm.curved, "no closed form for curved mechanisms"
     b, q = cause.shape
     assert value.shape == (b, q), value.shape
     D = scm.weights.shape[-1]
@@ -363,6 +464,52 @@ def conditional_moments(
     return centre, variance.clamp(min=0).sqrt()
 
 
+def _normal_log_prob(y: Tensor, mean: Tensor, sd: Tensor) -> Tensor:
+    return -0.5 * ((y - mean) / sd) ** 2 - sd.log() - 0.5 * math.log(2 * math.pi)
+
+
+def _mixture_oracle(
+    scm: SCM,
+    cause: Tensor,
+    value: Tensor,
+    outcome: Tensor,
+    samples: Tensor,
+    draws: int,
+    generator: torch.Generator,
+) -> tuple[Tensor, Tensor, Tensor]:
+    """Mean, sd and log density of samples (b, q, s) under each do-distribution.
+
+    The outcome is Gaussian given its parents and the confounder, so its density is
+    the average of that Gaussian over ``draws`` simulated rows: a mixture, unbiased
+    in the density. NaN throughout for 0 draws.
+    """
+    b, q = samples.shape[:2]
+    if draws == 0:
+        missing = torch.full((b, q), math.nan, device=samples.device)
+        return missing, missing, torch.full_like(samples, math.nan)
+    D = scm.present.shape[1]
+    hot = one_hot(cause, D).bool()
+    sd = scm.noise.gather(-1, outcome)  # (b, q)
+    total, first, second = [], 0.0, 0.0
+    for part in torch.arange(draws).split(max(1, 2**17 // (b * q))):
+        m = len(part)
+        repeated = hot.repeat_interleave(m, 1)
+        set_to = value.repeat_interleave(m, 1)[..., None] * repeated
+        mean = _simulate(scm, repeated, set_to, generator)[1]
+        index = outcome.repeat_interleave(m, 1)[..., None]
+        mean = mean.gather(-1, index)[..., 0].view(b, q, m)
+        first = first + mean.sum(-1)
+        second = second + (mean**2).sum(-1)
+        each = _normal_log_prob(
+            samples[..., None], mean[:, :, None], sd[..., None, None]
+        )
+        total.append(each.logsumexp(-1))
+    first = first / draws
+    spread = (second / draws - first**2).clamp(min=0)
+    log_prob = torch.stack(total).logsumexp(0) - math.log(draws)
+    return first, (spread + sd**2).sqrt(), log_prob
+
+
 def _to_slots(canonical: Tensor, perm: Tensor) -> Tensor:
     """Reorder the last axis of (b, ..., D) from canonical to slot order."""
     shape = (perm.shape[0], *([1] * (canonical.dim() - 2)), perm.shape[-1])
@@ -388,10 +535,9 @@ def _random_present(
 def _do_values(
     scm: SCM, cause: Tensor, spread: float, generator: torch.Generator
 ) -> Tensor:
-    """Uniform over the cause's observational mean +/- spread sd (all means are 0)."""
-    sd = observational_covariance(scm).diagonal(dim1=-2, dim2=-1).sqrt().float()
+    """Uniform over the cause's observational mean +/- spread sd."""
     unit = 2 * torch.rand(cause.shape, generator=generator, device=cause.device) - 1
-    return unit * spread * sd.gather(-1, cause)
+    return scm.centre.gather(-1, cause) + unit * spread * scm.spread.gather(-1, cause)
 
 
 def _sample_queries(
@@ -401,7 +547,8 @@ def _sample_queries(
 
     Returns cause, outcome, value, the cause's one-hot, the full draws
     (b, q * s, D), the outcome samples (b, q, s), the revealed cells, and the
-    oracle's mean and sd given them.
+    oracle's mean and sd given them, with its log density of the samples. Curved SCMs
+    have no oracle given revealed cells: it is NaN.
     """
     batch, D = scm.present.shape
     device = scm.present.device
@@ -424,6 +571,12 @@ def _sample_queries(
         cells = torch.rand(batch, q, D, generator=generator, device=device)
         eligible = scm.present[:, None] & ~q_hot & ~one_hot(q_outcome, D).bool()
         revealed = (shows < config.query_reveal) & (cells < rate) & eligible
+    if scm.curved:
+        draws_each = 0 if config.query_reveal > 0 else config.oracle_draws
+        mean, sd, log_prob = _mixture_oracle(
+            scm, q_cause, q_value, q_outcome, samples, draws_each, generator
+        )
+    elif config.query_reveal > 0:
         joint_mean, joint_cov = do_joint(scm, q_cause, q_value)
         mean, sd = conditional_moments(
             joint_mean, joint_cov, q_outcome, revealed, draws.double()
@@ -431,7 +584,10 @@ def _sample_queries(
         mean, sd = mean.float(), sd.float()
     else:
         mean, sd = do_moments(scm, q_cause, q_value, q_outcome)
-    return q_cause, q_outcome, q_value, q_hot, draws, samples, revealed, mean, sd
+    if not scm.curved:
+        log_prob = _normal_log_prob(samples, mean[..., None], sd[..., None])
+    query = (q_cause, q_outcome, q_value, q_hot, draws, samples, revealed)
+    return *query, mean, sd, log_prob
 
 
 def sample_tasks(
@@ -483,7 +639,8 @@ def sample_tasks(
     observed = scm.present[:, None] & ~masked
 
     queries = _sample_queries(config, scm, generator)
-    q_cause, q_outcome, q_value, q_hot, draws, samples, revealed, mean, sd = queries
+    q_cause, q_outcome, q_value, q_hot, draws, samples, revealed = queries[:7]
+    mean, sd, log_prob = queries[7:]
     s = config.samples
 
     # Standardise by the observed cells of the observational rows.
@@ -512,6 +669,7 @@ def sample_tasks(
         query_samples=(samples - o_centre[..., None]) / o_scale[..., None],
         oracle_mean=(mean - o_centre) / o_scale,
         oracle_sd=sd / o_scale,
+        oracle_log_prob=log_prob + o_scale[..., None].log(),
         centre=_to_slots(centre, scm.perm),
         scale=_to_slots(scale, scm.perm),
         interventional_rows=interventional,
@@ -551,7 +709,7 @@ def append_rows(
 def one_query_each(task: Task) -> Task:
     """(b * q) tasks with one query each: every task's context, once per query."""
     b, q = task.query_target.shape
-    per_query = {"oracle_mean", "oracle_sd"}
+    per_query = {"oracle_mean", "oracle_sd", "oracle_log_prob"}
 
     def split(name: str, x: Tensor) -> Tensor:
         if name.startswith("query_") or name in per_query:
@@ -598,6 +756,7 @@ def with_query(
         query_samples=zeros[..., None],
         oracle_mean=zeros,
         oracle_sd=zeros + 1,
+        oracle_log_prob=zeros[..., None],
     )
 
 
@@ -612,30 +771,38 @@ def fixed_queries(
     samples: int,
     spread: float,
     generator: torch.Generator,
+    oracle_draws: int = 0,
 ) -> Task:
     """The tasks asking their first query's cause and outcome at fixed do-values.
 
     Args:
         task: b tasks.
-        unit: (q,) do-values in [-1, 1]; the value is unit * spread * the cause's
-            true observational sd, as in ``_do_values``.
+        unit: (q,) do-values in [-1, 1]; the value is the cause's observational mean
+            plus unit * spread * its sd, as in ``_do_values``.
         samples: true outcome samples per query.
         spread: the prior's ``value_spread``.
         generator: random source.
+        oracle_draws: simulated rows per do-density, for curved SCMs.
     """
     scm, (b, D), q = task.scm, task.present.shape, unit.numel()
     cause_slot = task.query_intervened[:, 0].int().argmax(-1)
     outcome_slot = task.query_target[:, 0]
     cause = scm.perm.gather(-1, cause_slot[:, None]).expand(b, q)
     outcome = scm.perm.gather(-1, outcome_slot[:, None]).expand(b, q)
-    sd = observational_covariance(scm).diagonal(dim1=-2, dim2=-1).sqrt().float()
-    value = unit.to(sd.device) * spread * sd.gather(-1, cause)
+    value = unit.to(cause.device) * spread * scm.spread.gather(-1, cause)
+    value = value + scm.centre.gather(-1, cause)
     hot = one_hot(cause, D).bool().repeat_interleave(samples, 1)
     set_to = value.repeat_interleave(samples, 1)[..., None] * hot
     draws = simulate(scm, hot, set_to, generator)
     index = outcome.repeat_interleave(samples, 1)[..., None]
     raw = draws.gather(-1, index)[..., 0].view(b, q, samples)
-    mean, sd_do = do_moments(scm, cause, value, outcome)
+    if scm.curved:
+        mean, sd_do, log_prob = _mixture_oracle(
+            scm, cause, value, outcome, raw, oracle_draws, generator
+        )
+    else:
+        mean, sd_do = do_moments(scm, cause, value, outcome)
+        log_prob = _normal_log_prob(raw, mean[..., None], sd_do[..., None])
     o_centre = task.centre.gather(-1, outcome_slot[:, None])
     o_scale = task.scale.gather(-1, outcome_slot[:, None])
     c_centre = task.centre.gather(-1, cause_slot[:, None])
@@ -651,6 +818,7 @@ def fixed_queries(
         query_samples=(raw - o_centre[..., None]) / o_scale[..., None],
         oracle_mean=(mean - o_centre) / o_scale,
         oracle_sd=sd_do / o_scale,
+        oracle_log_prob=log_prob + o_scale[..., None].log(),
     )
 
 

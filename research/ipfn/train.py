@@ -33,9 +33,9 @@ from pathlib import Path
 import torch
 from eval import drift, drift_loss, oracle_nll
 from model import InterventionalPFN, ModelConfig, prior_borders
-from prior import WIDENED, PriorConfig, Task, sample_tasks, take
+from prior import CURVED, WIDENED, PriorConfig, Task, sample_tasks, take
 
-PRIORS = {"brief": PriorConfig(), "widened": WIDENED}
+PRIORS = {"brief": PriorConfig(), "widened": WIDENED, "curved": CURVED}
 VALIDATION_ROWS = (32, 64, 128, 200)
 
 
@@ -121,7 +121,7 @@ def validation_sets(prior: PriorConfig, device: torch.device) -> dict[str, Task]
     When the prior reveals query cells, two more sets have every query reveal
     some of its row (scored against the conditional oracle).
     """
-    config = replace(prior, queries=32, samples=4, query_reveal=0.0)
+    config = replace(prior, queries=32, samples=4, query_reveal=0.0, oracle_draws=4096)
     generator = torch.Generator(device).manual_seed(10_000)
     sets = {}
     for rows in VALIDATION_ROWS:
@@ -168,6 +168,9 @@ def validate(model: InterventionalPFN, sets: dict[str, Task]) -> dict[str, dict]
             continue
         with _autocast(task.values.device):
             nll = -model.log_prob(task).mean((1, 2))
+        if task.scm.curved and name.startswith("revealed/"):  # no exact answer
+            report[name] = {"nll": round(float(nll.mean()), 4)}
+            continue
         excess = nll - oracle_nll(task).mean(-1)
         confounded = task.scm.confounded
         report[name] = {
