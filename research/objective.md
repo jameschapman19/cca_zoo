@@ -55,3 +55,13 @@ parallel everywhere make the scores locally functions of one another (rank of th
 - Equal singular values leave the basis, and so κ, undetermined.
 - Needs differentiable inputs; a network can lower κ with small steep wiggles.
 - Evidence: one design, two views, two components, rank-Gaussian inputs, 5 seeds.
+
+## Overlap test: the price fails
+
+`overlap.py` builds two independent associations whose gradients align by κ. Predicted
+beforehand: found at κ = 0 and 0.16, marginal at 0.35, lost at 0.56. Observed with κ inside
+EY, 5 seeds: correlation of the second score with the real second association 0.99-1.00,
+0.92-0.95, 0.61-0.75 and 0.01-0.14. An MLP regresses that association at 1.00 for every κ,
+so it is learnable. The λ = 1 penalty fails earlier, taking the square at κ = 0.16. Plain EY
+takes the square throughout. The objective is not usable as it stands: it cannot tell
+dependence from shared inputs.
