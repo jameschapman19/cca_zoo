@@ -14,6 +14,7 @@ from sklearn.model_selection import KFold
 
 
 def inv_sqrt(S: np.ndarray) -> np.ndarray:
+    """Inverse square root of a symmetric positive semi-definite matrix."""
     lam, U = np.linalg.eigh(S)
     return (U / np.sqrt(np.maximum(lam, 1e-12))) @ U.T
 
@@ -29,6 +30,7 @@ def whiten(M: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 def fit_predict(
     regressor: RegressorMixin, X: np.ndarray, T: np.ndarray, Xq: np.ndarray
 ) -> np.ndarray:
+    """Predictions at ``Xq`` of one clone of ``regressor`` per column of ``T``."""
     return np.column_stack([clone(regressor).fit(X, t).predict(Xq) for t in T.T])
 
 
@@ -54,10 +56,9 @@ def oof_predict(
 def ridge_init(views: list[np.ndarray], k: int, shrinkage: float = 0.5) -> np.ndarray:
     """Scores of the second view's top ridge-CCA directions, to start from."""
     roots = []
-    for v in views[:2]:
-        v = v - v.mean(axis=0)
-        U, s, Vt = np.linalg.svd(v, full_matrices=False)
-        var = s**2 / (len(v) - 1)
+    for view in views[:2]:
+        U, s, _ = np.linalg.svd(view - view.mean(axis=0), full_matrices=False)
+        var = s**2 / (len(view) - 1)
         d = (1 - shrinkage) * var + shrinkage * var.mean()
         roots.append(U * (s / np.sqrt(d)))
     U1, U2 = roots
@@ -95,10 +96,10 @@ class ACE:
         self.n_start = n_start
 
     def fit(self, views: list[np.ndarray]) -> ACE:
+        """Fit to views that are already standardised."""
         k, m, n = self.n_components, len(views), len(views[0])
         rng = np.random.default_rng(self.random_state)
         views = [(v - v.mean(0)) / v.std(0) for v in views]
-        self.stats_ = None
         if self.init == "columns":
             start = self._columns_init(views)
         elif self.init == "ridge":
@@ -181,10 +182,12 @@ class ACE:
         return [(v - mu) / sd for v, (mu, sd) in zip(views, self.moments_)]
 
     def fit_views(self, views: list[np.ndarray]) -> ACE:
+        """Standardise the views and fit."""
         self.moments_ = [(v.mean(0), v.std(0)) for v in views]
         return self.fit(views)
 
     def transform(self, views: list[np.ndarray]) -> list[np.ndarray]:
+        """Scores of new rows."""
         out = []
         for i, v in enumerate(self._standardise(views)):
             pred = fit_predict(

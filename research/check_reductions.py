@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
-from ace import ACE, heldout_corr, whiten
+from ace import ACE, heldout_corr
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LinearRegression
 

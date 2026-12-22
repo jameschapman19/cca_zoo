@@ -22,6 +22,10 @@ def signal(
     Gaussian with ``s`` with correlation ``rho``, among ``min(p, 10)`` features.
 
     Args:
+        rng: Random generator.
+        n: Rows.
+        p: Features of view 1.
+        rho: The maximal correlation.
         kind: ``linear`` (s is a sum of 5 features), ``additive`` (a sum of
             three univariate nonlinear terms) or ``interaction``
             (``x0 * sign(x1)``, exactly N(0, 1), no main effect).

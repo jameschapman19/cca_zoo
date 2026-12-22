@@ -25,6 +25,7 @@ Views = list[np.ndarray]
 
 
 def download() -> None:
+    """Fetch the public datasets once."""
     DATA.mkdir(exist_ok=True)
     for name, url in URLS.items():
         if not (DATA / name).exists():
@@ -54,7 +55,7 @@ def citeseq() -> Views:
 
 @cache
 def breast() -> Views:
-    """mixOmics breast TCGA: mRNA and miRNA of 220 tumours."""
+    """Breast TCGA from mixOmics: mRNA and miRNA of 220 tumours."""
     d = rdata.read_rda(DATA / "breast.rda")["breast.TCGA"]
     return [
         np.vstack([np.asarray(d[s][k]) for s in ("data.train", "data.test")])

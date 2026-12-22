@@ -50,6 +50,7 @@ def interval(x: pd.Series) -> tuple[float, float]:
 
 
 def summarise(frame: pd.DataFrame) -> pd.DataFrame:
+    """Mean and interval of held-out correlation per method."""
     return pd.DataFrame(
         {m: interval(g["corr"]) for m, g in frame.groupby("method")},
         index=["mean", "half"],
@@ -63,11 +64,13 @@ def best_baseline(frame: pd.DataFrame) -> str:
 
 
 def save(fig: plt.Figure, name: str) -> None:
+    """Write one figure."""
     fig.savefig(OUT / f"{name}.png")
     plt.close(fig)
 
 
 def lines(frame: pd.DataFrame, x: str, values: list[int], ax: plt.Axes) -> None:
+    """Held-out correlation against ``x``, one line per method."""
     cells = {v: frame[frame[x] == v] for v in values}
     means = {v: summarise(c) for v, c in cells.items()}
     for method in ORDER[2:]:
@@ -104,6 +107,7 @@ def lines(frame: pd.DataFrame, x: str, values: list[int], ax: plt.Axes) -> None:
 
 
 def regimes(data: pd.DataFrame) -> None:
+    """Sample size by signal type."""
     frame = data[data.experiment == "regimes"]
     fig, axes = plt.subplots(1, 3, figsize=SIZE, sharey=True, layout="constrained")
     for ax, kind in zip(axes, KINDS):
@@ -118,6 +122,7 @@ def regimes(data: pd.DataFrame) -> None:
 
 
 def width(data: pd.DataFrame) -> None:
+    """Width of view 1."""
     frame = data[((data.experiment == "width") | (data.experiment == "regimes"))]
     frame = frame[(frame.n == 300) & frame.kind.isin(KINDS[:2])]
     fig, axes = plt.subplots(1, 2, figsize=SIZE, sharey=True, layout="constrained")
@@ -160,6 +165,7 @@ def dot_panels(
 
 
 def real(data: pd.DataFrame) -> None:
+    """Real data."""
     frame = data[data.experiment == "real"]
     titles = {
         "citeseq": "CITE-seq RNA / protein",
@@ -174,6 +180,7 @@ def real(data: pd.DataFrame) -> None:
 
 
 def warped(data: pd.DataFrame) -> None:
+    """Gaussian views under invertible transforms."""
     frame = data[data.experiment == "warped"]
     cells = [(f"n = {n} (truth 0.9)", g) for n, g in frame.groupby("n")]
     dot_panels(cells, "warped", "held-out canonical correlation")
@@ -211,6 +218,7 @@ def paired(data: pd.DataFrame) -> None:
 
 
 def null(data: pd.DataFrame) -> None:
+    """Independent views and p-value calibration."""
     frame = data[data.experiment == "null"]
     fig, (left, right) = plt.subplots(1, 2, figsize=SIZE, layout="constrained")
     for y, method in enumerate(ORDER):
@@ -237,6 +245,7 @@ def null(data: pd.DataFrame) -> None:
 
 
 def cost(data: pd.DataFrame) -> None:
+    """Run time."""
     frame = data[(data.experiment == "regimes")]
     fig, axes = plt.subplots(1, 2, figsize=SIZE, layout="constrained")
     sizes = [100, 300, 1000, 3000]
@@ -263,6 +272,7 @@ def cost(data: pd.DataFrame) -> None:
 
 
 def ablation(data: pd.DataFrame) -> None:
+    """What each design choice does."""
     frame = data[data.experiment == "ablation"]
     names = ["ACE-TFM", "no fold-centring", "random start", "in-sample"]
     labels = ["as proposed", "no fold-centring", "random start", "in-sample"]
@@ -295,6 +305,7 @@ def ablation(data: pd.DataFrame) -> None:
 
 
 def main() -> None:
+    """Draw every figure the results allow."""
     OUT.mkdir(exist_ok=True)
     data = pd.read_json(HERE / "results.jsonl", lines=True)
     present = set(data.experiment)

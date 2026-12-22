@@ -22,50 +22,63 @@ ABLATIONS = ["in-sample", "no fold-centring", "random start", "ACE-TFM"]
 
 
 def synthetic(kind: str, n: int, p: int = 10, rho: float = 0.6) -> dict:
+    """A cell of ``problems.signal``."""
     return {"kind": kind, "n": n, "p": p, "rho": rho}
 
 
-def jobs() -> list[tuple[str, dict, str, int]]:
+Job = tuple[str, dict, str, int]
+
+
+def _cross(
+    experiment: str, cell: dict, methods: list[str], seeds: range = SEEDS
+) -> list[Job]:
+    return [(experiment, cell, m, s) for m in methods for s in seeds]
+
+
+def _synthetic_jobs() -> list[Job]:
     out = []
-
-    def add(experiment, cell, methods, seeds=SEEDS):
-        out.extend((experiment, cell, m, s) for m in methods for s in seeds)
-
     for kind in ("linear", "additive", "interaction"):
         for n in (100, 300, 1000, 3000):
-            add("regimes", synthetic(kind, n), ALL)
+            out += _cross("regimes", synthetic(kind, n), ALL)
     for kind in ("linear", "additive"):
         for p in (5, 50, 500, 2500):
             drop = {"DCCA-FT"} if p >= 500 else set()
             drop |= {"GAMCCA"} if p >= 2500 else set()
-            add("width", synthetic(kind, 300, p), [m for m in ALL if m not in drop])
+            methods = [m for m in ALL if m not in drop]
+            out += _cross("width", synthetic(kind, 300, p), methods)
     for n in (300, 1000):
-        add("warped", {"kind": "warped", "n": n}, ALL)
+        out += _cross("warped", {"kind": "warped", "n": n}, ALL)
     for n in (100, 300, 1000):
-        add("null", synthetic("linear", n, rho=0.0), ALL)
-        add("null", synthetic("linear", n, rho=0.0), ["ACE-TFM"], range(10, 20))
-    for kind, sizes in (
-        ("citeseq", (300, 1000, 3000)),
-        ("breast", (150,)),
-        ("mfeat", (300, 1000)),
-    ):
+        out += _cross("null", synthetic("linear", n, rho=0.0), ALL)
+        cell = synthetic("linear", n, rho=0.0)
+        out += _cross("null", cell, ["ACE-TFM"], range(10, 20))
+    return out
+
+
+def jobs() -> list[Job]:
+    """Every job of the benchmark."""
+    out = _synthetic_jobs()
+    real = {"citeseq": (300, 1000, 3000), "breast": (150,), "mfeat": (300, 1000)}
+    for kind, sizes in real.items():
         for n in sizes:
-            add("real", {"kind": kind, "n": n}, ALL)
+            out += _cross("real", {"kind": kind, "n": n}, ALL)
     for cell in (
         synthetic("linear", 200, rho=0.0),
         synthetic("linear", 200, rho=0.5),
         synthetic("interaction", 300),
         synthetic("additive", 300),
     ):
-        add("ablation", cell, ABLATIONS)
+        out += _cross("ablation", cell, ABLATIONS)
     return out
 
 
 def key(experiment: str, cell: dict, method: str, seed: int) -> str:
+    """Identifier of a job, to skip it once done."""
     return json.dumps([experiment, cell, method, seed], sort_keys=True)
 
 
 def run(job: tuple[str, dict, str, int]) -> dict:
+    """Run one job."""
     from methods import evaluate
 
     experiment, cell, method, seed = job
@@ -88,6 +101,7 @@ def cost(job: tuple[str, dict, str, int]) -> float:
 
 
 def main(experiments: list[str]) -> None:
+    """Run the unfinished jobs of the named experiments."""
     download()
     done = set()
     if RESULTS.exists():

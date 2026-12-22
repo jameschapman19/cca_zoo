@@ -7,6 +7,7 @@ all of them. TFM-ACE has one configuration, so it is not tuned.
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import time
 from collections.abc import Callable
@@ -41,9 +42,11 @@ class Sklearn:
         self.make = make
 
     def fit(self, views: Views, seed: int) -> None:
+        """Fit the model."""
         self.model = self.make(views).fit(views)
 
     def transform(self, views: Views) -> Views:
+        """Scores of new rows."""
         return self.model.transform(views)
 
 
@@ -55,6 +58,7 @@ class Ace:
         self.kwargs = {"init": "columns"} | kwargs
 
     def fit(self, views: Views, seed: int) -> None:
+        """Fit the model."""
         width = max(v.shape[1] for v in views)
         reg = self.regressor(seed)
         if width > SCREEN:
@@ -62,6 +66,7 @@ class Ace:
         self.model = ACE(reg, random_state=seed, **self.kwargs).fit_views(views)
 
     def transform(self, views: Views) -> Views:
+        """Scores of new rows."""
         return self.model.transform(views)
 
 
@@ -72,6 +77,7 @@ class Screen(SelectKBest):
         super().__init__(f_regression, k=k)
 
     def fit(self, X: np.ndarray, y: np.ndarray) -> Screen:
+        """Fit the screen."""
         if X.shape[1] <= self.k:
             self.scores_ = np.ones(X.shape[1])
             self.n_features_in_ = X.shape[1]
@@ -99,6 +105,7 @@ class FTTransformer(nn.Module):
         self.head = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 1))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """One output per row."""
         tokens = x[:, :, None] * self.weight + self.bias
         cls = self.cls.expand(len(x), -1, -1)
         return self.head(self.blocks(torch.cat([cls, tokens], 1))[:, 0])
@@ -116,6 +123,7 @@ class Deep:
         self.steps: int | None = None
 
     def fit(self, views: Views, seed: int, valid: Views | None = None) -> None:
+        """Fit the model."""
         torch.manual_seed(seed)
         tensors = [torch.tensor(v, dtype=torch.float32) for v in views]
         model = DCCAEY(1, [self.encoder(v.shape[1]) for v in views])
@@ -144,6 +152,7 @@ class Deep:
             self.steps = best_step
 
     def transform(self, views: Views) -> Views:
+        """Scores of new rows."""
         self.model.eval()
         with torch.no_grad():
             return [
@@ -185,63 +194,117 @@ def _kcca(c: dict[str, object]) -> Callable[[Views], object]:
     )
 
 
+def _c_cca() -> list[object]:
+    """Configurations."""
+    return [Sklearn(lambda v: CCA())]
+
+
+def _c_ridgecca() -> list[object]:
+    """Configurations."""
+    return [
+        Sklearn(lambda v, a=a: RidgeCCA(shrinkage=a)) for a in np.logspace(-3, 0, 8)
+    ]
+
+
+def _c_kcca() -> list[object]:
+    """Configurations."""
+    grid = _grid(shrinkage=[0.02, 0.1, 0.4, 0.8], scale=[0.3, 1.0])
+    return [Sklearn(_kcca(c)) for c in grid]
+
+
+def _c_gamcca() -> list[object]:
+    """Configurations."""
+    grid = _grid(sp=[1e-3, 1e-1, 1e1, 1e3], k=[6, 10])
+    return [Sklearn(lambda v, c=c: GAMCCA(**c)) for c in grid]
+
+
+def _c_gpcca() -> list[object]:
+    """Configurations."""
+    grid = _grid(scale=[0.5, 1.0, 2.0, 4.0], alpha=[0.01, 0.1])
+    return [Sklearn(_gp(c)) for c in grid]
+
+
+def _c_xgboostcca() -> list[object]:
+    """Configurations."""
+    grid = _grid(max_depth=[1, 3], n_estimators=[200, 1000], learning_rate=[0.05, 0.2])
+    return [Sklearn(lambda v, c=c: XGBoostCCA(random_state=0, **c)) for c in grid]
+
+
+def _c_dcca_mlp() -> list[object]:
+    """Configurations."""
+    return [
+        Deep(
+            lambda p, w=c["width"]: nn.Sequential(
+                nn.Linear(p, w),
+                nn.ReLU(),
+                nn.Linear(w, w),
+                nn.ReLU(),
+                nn.Linear(w, 1),
+            ),
+            c["lr"],
+            c["decay"],
+        )
+        for c in _grid(width=[32, 128], lr=[1e-3, 1e-2], decay=[1e-4, 1e-1])
+    ]
+
+
+def _c_dcca_ft() -> list[object]:
+    """Configurations."""
+    return [
+        Deep(
+            lambda p, d=c["d"], n=c["layers"]: FTTransformer(p, d, n),
+            c["lr"],
+            1e-4,
+        )
+        for c in _grid(d=[16, 32], layers=[1, 2], lr=[1e-3, 5e-3])
+    ]
+
+
+def _c_ace_rf() -> list[object]:
+    """Configurations."""
+    return [Ace(_forest(**c)) for c in _grid(leaf=[3, 20], features=[0.33, 1.0])]
+
+
+def _c_ace_tfm() -> list[object]:
+    """Configurations."""
+    return [Ace(_tabicl)]
+
+
+def _c_in_sample() -> list[object]:
+    """Configurations."""
+    return [Ace(_tabicl, folds=1)]
+
+
+def _c_no_fold_centring() -> list[object]:
+    """Configurations."""
+    return [Ace(_tabicl, centre_folds=False)]
+
+
+def _c_random_start() -> list[object]:
+    """Configurations."""
+    return [Ace(_tabicl, init="random")]
+
+
+_CANDIDATES: dict[str, Callable[[], list[object]]] = {
+    "CCA": _c_cca,
+    "RidgeCCA": _c_ridgecca,
+    "KCCA": _c_kcca,
+    "GAMCCA": _c_gamcca,
+    "GPCCA": _c_gpcca,
+    "XGBoostCCA": _c_xgboostcca,
+    "DCCA-MLP": _c_dcca_mlp,
+    "DCCA-FT": _c_dcca_ft,
+    "ACE-RF": _c_ace_rf,
+    "ACE-TFM": _c_ace_tfm,
+    "in-sample": _c_in_sample,
+    "no fold-centring": _c_no_fold_centring,
+    "random start": _c_random_start,
+}
+
+
 def candidates(name: str) -> list[object]:
     """The configurations of a method, as unfitted models."""
-    if name == "CCA":
-        return [Sklearn(lambda v: CCA())]
-    if name == "RidgeCCA":
-        return [
-            Sklearn(lambda v, a=a: RidgeCCA(shrinkage=a)) for a in np.logspace(-3, 0, 8)
-        ]
-    if name == "KCCA":
-        grid = _grid(shrinkage=[0.02, 0.1, 0.4, 0.8], scale=[0.3, 1.0])
-        return [Sklearn(_kcca(c)) for c in grid]
-    if name == "GAMCCA":
-        grid = _grid(sp=[1e-3, 1e-1, 1e1, 1e3], k=[6, 10])
-        return [Sklearn(lambda v, c=c: GAMCCA(**c)) for c in grid]
-    if name == "GPCCA":
-        grid = _grid(scale=[0.5, 1.0, 2.0, 4.0], alpha=[0.01, 0.1])
-        return [Sklearn(_gp(c)) for c in grid]
-    if name == "XGBoostCCA":
-        grid = _grid(
-            max_depth=[1, 3], n_estimators=[200, 1000], learning_rate=[0.05, 0.2]
-        )
-        return [Sklearn(lambda v, c=c: XGBoostCCA(random_state=0, **c)) for c in grid]
-    if name == "DCCA-MLP":
-        return [
-            Deep(
-                lambda p, w=c["width"]: nn.Sequential(
-                    nn.Linear(p, w),
-                    nn.ReLU(),
-                    nn.Linear(w, w),
-                    nn.ReLU(),
-                    nn.Linear(w, 1),
-                ),
-                c["lr"],
-                c["decay"],
-            )
-            for c in _grid(width=[32, 128], lr=[1e-3, 1e-2], decay=[1e-4, 1e-1])
-        ]
-    if name == "DCCA-FT":
-        return [
-            Deep(
-                lambda p, d=c["d"], n=c["layers"]: FTTransformer(p, d, n),
-                c["lr"],
-                1e-4,
-            )
-            for c in _grid(d=[16, 32], layers=[1, 2], lr=[1e-3, 5e-3])
-        ]
-    if name == "ACE-RF":
-        return [Ace(_forest(**c)) for c in _grid(leaf=[3, 20], features=[0.33, 1.0])]
-    if name == "ACE-TFM":
-        return [Ace(_tabicl)]
-    if name == "in-sample":
-        return [Ace(_tabicl, folds=1)]
-    if name == "no fold-centring":
-        return [Ace(_tabicl, centre_folds=False)]
-    if name == "random start":
-        return [Ace(_tabicl, init="random")]
-    raise ValueError(name)
+    return _CANDIDATES[name]()
 
 
 def permutation_p(a: np.ndarray, b: np.ndarray, seed: int) -> float:
@@ -255,6 +318,21 @@ def permutation_p(a: np.ndarray, b: np.ndarray, seed: int) -> float:
     rng = np.random.default_rng(seed)
     null = np.array([a @ rng.permutation(b) for _ in range(999)])
     return float((1 + (null >= a @ b).sum()) / 1000)
+
+
+def _tuning_score(model: object, inner: Views, valid: Views, seed: int) -> float:
+    """Validation correlation of one configuration; NaN if it cannot be fitted.
+
+    GaussianProcessCCA can raise on a numerically rank-deficient kernel (its
+    rank threshold keeps a null direction); such a configuration is skipped.
+    """
+    with contextlib.suppress(np.linalg.LinAlgError):
+        if isinstance(model, Deep):
+            model.fit(inner, seed, valid)
+        else:
+            model.fit(inner, seed)
+        return float(heldout_corr(*model.transform(valid))[0])
+    return float("nan")
 
 
 def evaluate(name: str, train: Views, test: Views, seed: int) -> dict[str, float]:
@@ -273,13 +351,7 @@ def evaluate(name: str, train: Views, test: Views, seed: int) -> dict[str, float
         cut = int(0.75 * len(order))
         inner = [v[order[:cut]] for v in train]
         valid = [v[order[cut:]] for v in train]
-        scores = []
-        for model in models:
-            if isinstance(model, Deep):
-                model.fit(inner, seed, valid)
-            else:
-                model.fit(inner, seed)
-            scores.append(heldout_corr(*model.transform(valid))[0])
+        scores = [_tuning_score(m, inner, valid, seed) for m in models]
         best = models[int(np.nanargmax(scores))]
     best.fit(train, seed)
     fit_s = time.perf_counter() - start
