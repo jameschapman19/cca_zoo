@@ -83,13 +83,16 @@ held-out rows.
 
 **Components.** Extracted one at a time, each deflated against spline functions of the
 earlier scores, so that component k is a new association and not a transform of an
-earlier one. At 1,000 rows, 5 seeds, held-out second component (truth): two nonlinear
-associations 0.55 (0.6), warped Gaussian 0.37 (0.5), a single association 0.01 (0).
-Extracting both at once gives 0.56, 0.39 and 0.59: deflation does not improve recovery of
-a real second association, it stops the square of the first being reported as one.
-GAMCCA and CCA, untuned, reach 0.19 or less. One component is unchanged; above one, the
-reduction to CCA holds only up to the spline's fit to noise. A real association that is
-a smooth function of an earlier score is excluded.
+earlier one; extraction stops at a later component whose out-of-fold correlation is not
+positive. At 1,000 rows, 5 seeds, held-out second component (truth): two nonlinear
+associations 0.55 (0.6), warped Gaussian 0.37 (0.5). With a single association (linear,
+additive, interaction) no false second component appeared in 15 runs: 10 extracted none
+and 5 were about 0 held out. GAMCCA and CCA, untuned, reach 0.19 or less on the real
+second associations. A rough regressor does produce false ones: with 10 nearest
+neighbours, about 0.5 held out on a single linear association in 10 of 10 seeds, because
+smooth deflation cannot remove its irregular remainder. Above one component the reduction
+to CCA holds only up to the spline's fit to noise. A real association that is a smooth
+function of an earlier score is excluded.
 
 **Three views** (one design of ours, untuned baselines, ceiling 0.8): 0.74, against
 GAMCCA 0.42 and MCCA 0.20.

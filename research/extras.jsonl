@@ -61,3 +61,51 @@
 {"check": "components", "design": "one additive", "seed": 3, "method": "TFM-ACE", "corr": [0.7803847668450853, 0.0]}
 {"check": "components", "design": "one additive", "seed": 3, "method": "GAMCCA", "corr": [0.7565141764058102, 0.05325128281243633]}
 {"check": "components", "design": "one additive", "seed": 3, "method": "CCA", "corr": [0.1133650830241139, -0.0335863170785223]}
+{"check": "components", "design": "one additive", "seed": 4, "method": "TFM-ACE", "corr": [0.7935077581503986, 0.0]}
+{"check": "components", "design": "one additive", "seed": 4, "method": "GAMCCA", "corr": [0.7689708962154926, -0.015201927691789706]}
+{"check": "components", "design": "one additive", "seed": 4, "method": "CCA", "corr": [0.1464951825393656, 0.008193813611092607]}
+{"check": "components", "design": "one interaction", "seed": 0, "method": "TFM-ACE", "corr": [0.7725068051044215, 0.0]}
+{"check": "components", "design": "one interaction", "seed": 0, "method": "GAMCCA", "corr": [0.3182130227025117, 0.021796780213951733]}
+{"check": "components", "design": "one interaction", "seed": 0, "method": "CCA", "corr": [0.05429766021893655, 0.029861002962191286]}
+{"check": "components", "design": "one interaction", "seed": 1, "method": "TFM-ACE", "corr": [0.7822152854143071, -0.006994400129109776]}
+{"check": "components", "design": "one interaction", "seed": 1, "method": "GAMCCA", "corr": [0.18493034568044114, 0.0008242789581889568]}
+{"check": "components", "design": "one interaction", "seed": 1, "method": "CCA", "corr": [0.018391108324985868, -0.014726677672016714]}
+{"check": "components", "design": "one interaction", "seed": 2, "method": "TFM-ACE", "corr": [0.7858686486792763, -0.05074630831978512]}
+{"check": "components", "design": "one interaction", "seed": 2, "method": "GAMCCA", "corr": [0.3001005574327754, 0.009622140552420586]}
+{"check": "components", "design": "one interaction", "seed": 2, "method": "CCA", "corr": [-0.014365236317962405, 0.01810757788211234]}
+{"check": "components", "design": "one interaction", "seed": 3, "method": "TFM-ACE", "corr": [0.752620450618527, 0.0]}
+{"check": "components", "design": "one interaction", "seed": 3, "method": "GAMCCA", "corr": [0.25920248259191525, -0.040657848509897274]}
+{"check": "components", "design": "one interaction", "seed": 3, "method": "CCA", "corr": [-0.025190153097396147, -0.042969978951347645]}
+{"check": "components", "design": "one interaction", "seed": 4, "method": "TFM-ACE", "corr": [0.7771651124277719, 0.02004590673107614]}
+{"check": "components", "design": "one interaction", "seed": 4, "method": "GAMCCA", "corr": [0.12268417111020548, 0.00039382435955141444]}
+{"check": "components", "design": "one interaction", "seed": 4, "method": "CCA", "corr": [-0.022632922379232825, -0.02377161141152691]}
+{"check": "multiview", "seed": 0, "method": "TFM-ACE", "corr": 0.7497667140407938}
+{"check": "multiview", "seed": 0, "method": "MCCA", "corr": 0.19594699492932122}
+{"check": "multiview", "seed": 0, "method": "GAMCCA", "corr": 0.45971657883952827}
+{"check": "multiview", "seed": 1, "method": "TFM-ACE", "corr": 0.7197182056683099}
+{"check": "multiview", "seed": 1, "method": "MCCA", "corr": 0.2044802080891285}
+{"check": "multiview", "seed": 1, "method": "GAMCCA", "corr": 0.43632716529544985}
+{"check": "multiview", "seed": 2, "method": "TFM-ACE", "corr": 0.74081584966336}
+{"check": "multiview", "seed": 2, "method": "MCCA", "corr": 0.19111336168253598}
+{"check": "multiview", "seed": 2, "method": "GAMCCA", "corr": 0.4099168370527188}
+{"check": "multiview", "seed": 3, "method": "TFM-ACE", "corr": 0.7539950785824064}
+{"check": "multiview", "seed": 3, "method": "MCCA", "corr": 0.2017905949563568}
+{"check": "multiview", "seed": 3, "method": "GAMCCA", "corr": 0.4346672745191659}
+{"check": "multiview", "seed": 4, "method": "TFM-ACE", "corr": 0.7489751762793215}
+{"check": "multiview", "seed": 4, "method": "MCCA", "corr": 0.219119593801852}
+{"check": "multiview", "seed": 4, "method": "GAMCCA", "corr": 0.4524952845735532}
+{"check": "multiview", "seed": 5, "method": "TFM-ACE", "corr": 0.7654023111052043}
+{"check": "multiview", "seed": 5, "method": "MCCA", "corr": 0.17588685957870376}
+{"check": "multiview", "seed": 5, "method": "GAMCCA", "corr": 0.46560637704309055}
+{"check": "multiview", "seed": 6, "method": "TFM-ACE", "corr": 0.7378151870052726}
+{"check": "multiview", "seed": 6, "method": "MCCA", "corr": 0.21800688010168467}
+{"check": "multiview", "seed": 6, "method": "GAMCCA", "corr": 0.4619474821944942}
+{"check": "multiview", "seed": 7, "method": "TFM-ACE", "corr": 0.7236910759547892}
+{"check": "multiview", "seed": 7, "method": "MCCA", "corr": 0.2079338818066028}
+{"check": "multiview", "seed": 7, "method": "GAMCCA", "corr": 0.33581546121442835}
+{"check": "multiview", "seed": 8, "method": "TFM-ACE", "corr": 0.7433675494092622}
+{"check": "multiview", "seed": 8, "method": "MCCA", "corr": 0.16014154558292706}
+{"check": "multiview", "seed": 8, "method": "GAMCCA", "corr": 0.32399510657042935}
+{"check": "multiview", "seed": 9, "method": "TFM-ACE", "corr": 0.7253971923837241}
+{"check": "multiview", "seed": 9, "method": "MCCA", "corr": 0.21425160639184956}
+{"check": "multiview", "seed": 9, "method": "GAMCCA", "corr": 0.3871552865624324}
