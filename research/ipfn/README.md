@@ -488,6 +488,33 @@ model (`python -m experiments.exp2 ... --panel prior --budget 2`):
 - **It is still a real weakness if biasing confounders are common in use.** The remedy
   would then be a prior that holds more of them, not a coherence penalty.
 
+### Follow-up: the cause ruled out
+
+What if you can't experiment on the cause? `--ban-cause` removes it from the model's
+options. `observe` adds one more observational row instead of an experiment.
+Excess over the oracle in nats, 32 imagined rows per candidate:
+
+| | training mix (1,024 tasks): start | 1 | 2 | hidden-cause panel (256): start | 1 | 2 | 5 |
+|---|---|---|---|---|---|---|---|
+| active | 0.242 | 0.185 | 0.172 | 0.646 | 0.720 | 0.752 | 0.750 |
+| random | 0.242 | 0.227 | 0.212 | 0.646 | 0.662 | 0.671 | 0.703 |
+| observe | 0.242 | 0.242 | 0.242 | 0.646 | 0.646 | 0.644 | 0.645 |
+| true gain (knows the answer) | 0.242 | 0.153 | 0.131 | 0.646 | 0.551 | 0.507 | 0.470 |
+| direct (cause allowed) | 0.242 | 0.122 | 0.101 | 0.646 | 0.361 | 0.269 | 0.220 |
+
+- **On the training mix, substitutes help.** Active beats observing by 0.057 (SE 0.006)
+  after one experiment and 0.070 (0.006) after two, and random by 0.043 (0.006) and
+  0.040 (0.005). It gets about half the improvement that experimenting on the cause gives.
+- **On strongly biased tasks, they hurt.** Active is worse than observing by 0.105
+  (0.029) after five. The 53 such tasks within the training mix show no gain either:
+  +0.017 (0.036) after one.
+- **It mostly experiments on the outcome**: first pick in 74% of the training mix and
+  85% of the panel. A likely reading, not tested: this shows whether the outcome drives
+  the cause, which settles most tasks but makes a hidden confounder look like an effect.
+
+So the picks are good bets on average, but nothing yet warns a user when theirs is one of
+the tasks where they mislead.
+
 ## Milestone 7: curved systems and more hidden causes (design)
 
 **Question.** Do milestones 3 and 5 survive when the systems aren't linear? The model
