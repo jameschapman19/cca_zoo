@@ -356,7 +356,7 @@ def components() -> None:
         cell = data[data.design == design]
         for offset, method, colour in (
             (-0.2, "TFM-ACE", BLUE),
-            (0.0, "GAMCCA", ORANGE),
+            (0.0, "GAMCCA", AQUA),
             (0.2, "CCA", INK),
         ):
             found = np.array(cell[cell.method == method]["corr"].tolist())
