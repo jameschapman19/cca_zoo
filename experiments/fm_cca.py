@@ -206,7 +206,7 @@ def run(regime, emb, targets, n_ctx, n_fit, n_test, seed, upper_cols, upper_est,
 
     if upper_cols:
         t = time.time()
-        mses, times = upper_bound(X0[jtrain], X1[jtrain], X0[jt], X1[jt], upper_cols, upper_est)
+        mses, times = upper_bound(X0[jtrain], X1[jtrain], X0[jt], X1[jt], upper_cols, upper_est, model_path)
         d = X1.shape[1]
         out["upper"] = dict(cols=upper_cols, total_cols=d, mse_subset=float(np.mean(mses)),
                             ridge_raw_subset=float(ridge_col[:upper_cols].mean()), sec_per_col=float(np.mean(times)),
