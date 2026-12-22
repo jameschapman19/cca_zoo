@@ -42,6 +42,7 @@ from prior import (
     one_query_each,
     repeat_tasks,
     run_experiment,
+    take,
     with_query,
 )
 from scipy.special import gammaln, logsumexp
@@ -49,6 +50,7 @@ from torch import Tensor
 from torch.nn.functional import one_hot
 
 LOG_2PI = math.log(2 * math.pi)
+SLICE = 512  # grown contexts scored at once by expected_information_gain
 
 
 def oracle_nll(task: Task) -> Tensor:
@@ -560,7 +562,6 @@ def expected_information_gain(
     assert rows in ("imagined", "true"), rows
     assert bool(task.present.gather(-1, slots).all()), "candidate on an absent slot"
     base = model(task)
-    q, k = base.shape[1:]
     many = repeat_tasks(task, c * imagined)
     slot = slots.repeat_interleave(imagined, 1).reshape(-1)
     value = values.repeat_interleave(imagined, 1).reshape(-1)
@@ -569,13 +570,17 @@ def expected_information_gain(
     else:
         row, hot, observed = imagine_rows(model, many, slot, value, generator)
         grown = append_rows(many, row[:, None], hot[:, None], observed[:, None])
-    updated = model(grown)
-    if form == "truth":
-        after = exact_nll(model, updated, grown).view(b, c, imagined, q)
-        return exact_nll(model, base, task).mean(-1)[:, None] - after.mean((2, 3))
-    updated = updated.view(b, c, imagined, q, k)
-    if form == "entropy":
-        after = model.bar.entropy(updated).mean((2, 3))
-        return model.bar.entropy(base).mean(-1)[:, None] - after
-    p0, pm = torch.softmax(base, -1), torch.softmax(updated, -1)
-    return bar_kl(pm, p0[:, None, None]).mean((2, 3))
+    # Scored in slices: all b * c * M grown contexts at once need gigabytes.
+    scores = []
+    for part in torch.arange(b * c * imagined, device=base.device).split(SLICE):
+        some = take(grown, part)
+        before = base[part // (c * imagined)]
+        after = model(some)
+        if form == "truth":
+            gain = exact_nll(model, before, some) - exact_nll(model, after, some)
+        elif form == "entropy":
+            gain = model.bar.entropy(before) - model.bar.entropy(after)
+        else:
+            gain = bar_kl(torch.softmax(after, -1), torch.softmax(before, -1))
+        scores.append(gain.mean(-1))
+    return torch.cat(scores).view(b, c, imagined).mean(-1)
