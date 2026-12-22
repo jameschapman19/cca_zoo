@@ -34,3 +34,48 @@
 {"check": "multiview", "seed": 9, "method": "TFM-ACE", "corr": 0.7253971923837241}
 {"check": "multiview", "seed": 9, "method": "MCCA", "corr": 0.21425160639184956}
 {"check": "multiview", "seed": 9, "method": "GAMCCA", "corr": 0.3871552865624324}
+{"check": "components", "design": "warped", "seed": 0, "method": "TFM-ACE", "corr": [0.8714777501538616, 0.4181246871471366]}
+{"check": "components", "design": "warped", "seed": 0, "method": "GAMCCA", "corr": [0.74920827987185, 0.20758859652504655]}
+{"check": "components", "design": "warped", "seed": 0, "method": "CCA", "corr": [0.4665789350797509, 0.17035919687196907]}
+{"check": "components", "design": "warped", "seed": 1, "method": "TFM-ACE", "corr": [0.8601323187392697, 0.36211400594258863]}
+{"check": "components", "design": "warped", "seed": 1, "method": "GAMCCA", "corr": [0.7789782868640772, 0.20614788263184763]}
+{"check": "components", "design": "warped", "seed": 1, "method": "CCA", "corr": [0.46601509522462065, 0.19260216892178017]}
+{"check": "components", "design": "warped", "seed": 2, "method": "TFM-ACE", "corr": [0.8416403013180785, 0.29879013277040406]}
+{"check": "components", "design": "warped", "seed": 2, "method": "GAMCCA", "corr": [0.7676115026985904, 0.16805807162330802]}
+{"check": "components", "design": "warped", "seed": 2, "method": "CCA", "corr": [0.4572595135033081, 0.12817377814956718]}
+{"check": "components", "design": "warped", "seed": 3, "method": "TFM-ACE", "corr": [0.8668209211870216, 0.37493708730203146]}
+{"check": "components", "design": "warped", "seed": 3, "method": "GAMCCA", "corr": [0.7750184363125207, 0.1515390974530642]}
+{"check": "components", "design": "warped", "seed": 3, "method": "CCA", "corr": [0.4624983221050834, 0.16834622835546048]}
+{"check": "components", "design": "warped", "seed": 4, "method": "TFM-ACE", "corr": [0.8335988736877269, 0.40605323841163826]}
+{"check": "components", "design": "warped", "seed": 4, "method": "GAMCCA", "corr": [0.7825831087345047, 0.20243640697137802]}
+{"check": "components", "design": "warped", "seed": 4, "method": "CCA", "corr": [0.45270521365416505, 0.11056683750463916]}
+{"check": "components", "design": "two nonlinear", "seed": 0, "method": "TFM-ACE", "corr": [0.7927863612060201, 0.5270851862036304]}
+{"check": "components", "design": "two nonlinear", "seed": 0, "method": "GAMCCA", "corr": [0.7568697276561055, 0.0889955139481212]}
+{"check": "components", "design": "two nonlinear", "seed": 0, "method": "CCA", "corr": [0.13333768712179916, 0.05326919862156615]}
+{"check": "components", "design": "two nonlinear", "seed": 1, "method": "TFM-ACE", "corr": [0.806698611608902, 0.5701715306558532]}
+{"check": "components", "design": "two nonlinear", "seed": 1, "method": "GAMCCA", "corr": [0.7771105831724258, 0.11305270150061629]}
+{"check": "components", "design": "two nonlinear", "seed": 1, "method": "CCA", "corr": [0.1267550148073311, -0.02551448094651515]}
+{"check": "components", "design": "two nonlinear", "seed": 2, "method": "TFM-ACE", "corr": [0.8004993871801708, 0.5632415335971069]}
+{"check": "components", "design": "two nonlinear", "seed": 2, "method": "GAMCCA", "corr": [0.7706445311738317, 0.15566750898860982]}
+{"check": "components", "design": "two nonlinear", "seed": 2, "method": "CCA", "corr": [0.17735031895090456, 0.013695772769582606]}
+{"check": "components", "design": "two nonlinear", "seed": 3, "method": "TFM-ACE", "corr": [0.7746944631712169, 0.561346815720955]}
+{"check": "components", "design": "two nonlinear", "seed": 3, "method": "GAMCCA", "corr": [0.7584619261901976, 0.15361209560496716]}
+{"check": "components", "design": "two nonlinear", "seed": 3, "method": "CCA", "corr": [0.14196633656132587, -0.04227281751346699]}
+{"check": "components", "design": "two nonlinear", "seed": 4, "method": "TFM-ACE", "corr": [0.7944442730968682, 0.5459470250304341]}
+{"check": "components", "design": "two nonlinear", "seed": 4, "method": "GAMCCA", "corr": [0.762642584422439, 0.20729825531031387]}
+{"check": "components", "design": "two nonlinear", "seed": 4, "method": "CCA", "corr": [0.09027275755691674, 0.023888742666420337]}
+{"check": "components", "design": "one linear", "seed": 0, "method": "TFM-ACE", "corr": [0.810633815015997, 0.055863383325435875]}
+{"check": "components", "design": "one linear", "seed": 0, "method": "GAMCCA", "corr": [0.8027757619889836, 0.05174994155961899]}
+{"check": "components", "design": "one linear", "seed": 0, "method": "CCA", "corr": [0.8114174579520251, 0.0496340196180144]}
+{"check": "components", "design": "one linear", "seed": 1, "method": "TFM-ACE", "corr": [0.783818868087634, 0.017938136275098573]}
+{"check": "components", "design": "one linear", "seed": 1, "method": "GAMCCA", "corr": [0.7711811406066611, -0.008876149072462317]}
+{"check": "components", "design": "one linear", "seed": 1, "method": "CCA", "corr": [0.7849984856244934, 0.009722652552322212]}
+{"check": "components", "design": "one linear", "seed": 2, "method": "TFM-ACE", "corr": [0.8152910060709488, -0.09995813109850146]}
+{"check": "components", "design": "one linear", "seed": 2, "method": "GAMCCA", "corr": [0.8075756312846712, -0.00754785120420214]}
+{"check": "components", "design": "one linear", "seed": 2, "method": "CCA", "corr": [0.8149304091570722, -0.03952471788937042]}
+{"check": "components", "design": "one linear", "seed": 3, "method": "TFM-ACE", "corr": [0.7848377984085356, 0.038453168338877027]}
+{"check": "components", "design": "one linear", "seed": 3, "method": "GAMCCA", "corr": [0.7759156173226842, -0.031498922082189164]}
+{"check": "components", "design": "one linear", "seed": 3, "method": "CCA", "corr": [0.7853991537307904, -0.025921945103108825]}
+{"check": "components", "design": "one linear", "seed": 4, "method": "TFM-ACE", "corr": [0.7911578042884777, 0.028311720575567124]}
+{"check": "components", "design": "one linear", "seed": 4, "method": "GAMCCA", "corr": [0.7801821393128734, -0.010782058340045076]}
+{"check": "components", "design": "one linear", "seed": 4, "method": "CCA", "corr": [0.7918165382148016, -0.012632573421563108]}
