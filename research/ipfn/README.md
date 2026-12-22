@@ -463,4 +463,27 @@ better:
 confounder biases the target by more than 0.1, which is 6% of the prior. A perfect
 Bayesian would not know it was in that 6%, so *direct* could beat it there without
 any fault in the model. Milestone 5's claim that no fixed heuristic should win applies
-only to tasks drawn from the whole prior, which hasn't been tested.
+only to tasks drawn from the whole prior, tested next.
+
+### Follow-up: tasks drawn from the whole prior
+
+**On the tasks it was trained for, active doesn't trail direct.** 1,024 tasks as the
+prior draws them, two experiments each, 32 imagined rows per candidate, milestone 5
+model (`python -m experiments.exp2 ... --panel prior --budget 2`):
+
+![Whole prior](results/m6/prior/exp2.png)
+
+| | after 1 experiment | 2 |
+|---|---|---|
+| active − direct | −0.003 (0.005) | +0.002 (0.003) |
+| active − random | −0.088 (0.008) | −0.075 (0.008) |
+
+- **The confounded panel's gap needs no fault in the model.** Over the whole prior, the
+  2 SE interval for active − direct after one experiment is −0.014 to +0.007.
+- **It isn't proof that the choices are optimal.** Active picks the cause first in 82%
+  of tasks, so the two policies often coincide, and an exact Bayesian might beat
+  *direct*. A shortfall below about 0.01 nats would also go unseen here.
+- **Milestone 6 had little to fix.** The gap that the drift penalty was meant to shrink
+  shows up on a selected 6% of tasks, not on average.
+- **It is still a real weakness if biasing confounders are common in use.** The remedy
+  would then be a prior that holds more of them, not a coherence penalty.
