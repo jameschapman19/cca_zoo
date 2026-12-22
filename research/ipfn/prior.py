@@ -683,6 +683,19 @@ def run_experiment(
     return values, intervened, task.present[:, None].clone()
 
 
+def observe(task: Task, generator: torch.Generator) -> tuple[Tensor, Tensor, Tensor]:
+    """One fully observed row per task from its true SCM, with nothing intervened.
+
+    Returns values, intervened and observed as ``run_experiment`` does.
+    """
+    scm, (b, D) = task.scm, task.present.shape
+    nothing = torch.zeros(b, 1, D, dtype=torch.bool, device=task.present.device)
+    x = simulate(scm, nothing, torch.zeros_like(nothing, dtype=torch.float), generator)
+    centre, scale = _canonical(task.centre, scm.perm), _canonical(task.scale, scm.perm)
+    z = (x - centre[:, None]) / scale[:, None] * scm.present[:, None]
+    return _to_slots(z, scm.perm), nothing, task.present[:, None].clone()
+
+
 def take(task: Task, index: Tensor) -> Task:
     """The tasks at ``index`` (a long tensor over the batch)."""
     scm = SCM(*(getattr(task.scm, f.name)[index] for f in fields(SCM)))

@@ -28,6 +28,10 @@ do-density. Policies:
 - **direct**: always the target's own cause, at the grid's extremes in turn. It
   is what a learner who already knew that this was the experiment to run would
   do.
+- **observe**: no experiment, one more observational row.
+
+With ``--ban-cause`` no policy but direct may intervene on the target's cause, so
+active has to find a substitute experiment and direct shows what the ban costs.
 
 Panels as in Exp 1: unconfounded SCMs, and confounded SCMs whose target pair the
 confounder biases. The third panel, ``prior``, takes tasks as the prior draws them:
@@ -52,6 +56,7 @@ from prior import (
     Task,
     append_rows,
     fixed_queries,
+    observe,
     run_experiment,
     sample_tasks,
     take,
@@ -61,7 +66,8 @@ from experiments.exp1 import GRID, INK, MUTED, _git_commit, backdoor_bias, load
 
 OUT = Path(__file__).resolve().parents[1] / "results" / "m5"
 PANELS = ("unconfounded", "confounded", "prior")
-POLICIES = ("active", "entropy", "true_rows", "true_gain", "random", "direct")
+POLICIES = ("active", "entropy", "true_rows", "true_gain", "random", "observe",
+            "direct")  # fmt: skip
 CHOOSERS = {  # policy: (score, whose rows)
     "active": ("kl", "imagined"),
     "entropy": ("entropy", "imagined"),
@@ -70,13 +76,14 @@ CHOOSERS = {  # policy: (score, whose rows)
 }
 COLOURS = {"active": "#257de0", "entropy": "#1baf7a", "true_rows": "#8a4fd3",
            "true_gain": "#1baf7a", "random": "#7a7a7a",
-           "direct": "#f47230"}  # fmt: skip
+           "observe": "#c9a227", "direct": "#f47230"}  # fmt: skip
 NAMES = {
     "active": "active: highest expected information gain",
     "entropy": "active, entropy form: largest expected drop in entropy",
     "true_rows": "true outcomes, model's score",
     "true_gain": "true outcomes, true score",
     "random": "random experiment",
+    "observe": "no experiment: one more observational row",
     "direct": "direct: always the target's cause, at ±3 sd",
 }
 
@@ -96,6 +103,7 @@ class Exp2Config:
     pool: int = 8192
     biased: float = 0.1
     seed: int = 40_000
+    ban_cause: bool = False
 
 
 def panel_tasks(prior: PriorConfig, config: Exp2Config, panel: str) -> Task:
@@ -134,21 +142,24 @@ def choose(
     if policy == "direct":
         value = grid[-1] if step % 2 == 0 else grid[0]
         return cause, torch.full((b,), float(value))
+    allowed = task.present.clone()
+    if config.ban_cause:
+        allowed[torch.arange(b), cause] = False
     if policy == "random":
-        key = torch.rand(b, D, generator=generator).masked_fill(~task.present, -1.0)
+        key = torch.rand(b, D, generator=generator).masked_fill(~allowed, -1.0)
         pick = torch.randint(0, len(grid), (b,), generator=generator)
         return key.argmax(-1), grid[pick]
     assert policy in CHOOSERS, policy
-    # Present variables fill the first slots, so slot 0 is always present; absent
-    # candidates are scored on slot 0 and then ruled out.
+    # Present variables fill the first slots, so slot 0 is always present; ruled-out
+    # candidates are scored on slot 0 and then masked.
     slots = torch.arange(D).repeat_interleave(len(grid)).expand(b, -1)
-    present = task.present.gather(-1, slots)
+    valid = allowed.gather(-1, slots)
     values = grid.repeat(D).expand(b, -1)
-    safe = torch.where(present, slots, torch.zeros_like(slots))
+    safe = torch.where(valid, slots, torch.zeros_like(slots))
     gain = expected_information_gain(
         model, task, safe, values, config.imagined, generator, *CHOOSERS[policy]
     )
-    best = gain.masked_fill(~present, -torch.inf).argmax(-1)
+    best = gain.masked_fill(~valid, -torch.inf).argmax(-1)
     rows = torch.arange(b)
     return slots[rows, best], values[rows, best]
 
@@ -182,6 +193,10 @@ def run(
                 excess.append(nll - oracle_nll(context).mean(-1))
                 if step == config.budget:
                     break
+                if policy == "observe":
+                    context = append_rows(context, *observe(context, world))
+                    choices.append(torch.tensor([3.0, 0.0]).expand(config.chunk, 2))
+                    continue
                 slot, value = choose(policy, model, context, step, config, mind)
                 row = run_experiment(context, slot, value, world)
                 context = append_rows(context, *row)
@@ -280,6 +295,7 @@ def main() -> None:
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--tasks", type=int, default=Exp2Config.tasks)
     parser.add_argument("--imagined", type=int, default=Exp2Config.imagined)
+    parser.add_argument("--ban-cause", action="store_true")
     parser.add_argument("--budget", type=int, default=Exp2Config.budget)
     parser.add_argument(
         "--policies",
@@ -292,7 +308,11 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=OUT, help="results folder")
     args = parser.parse_args()
     config = replace(
-        Exp2Config(), tasks=args.tasks, imagined=args.imagined, budget=args.budget
+        Exp2Config(),
+        tasks=args.tasks,
+        imagined=args.imagined,
+        budget=args.budget,
+        ban_cause=args.ban_cause,
     )
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
