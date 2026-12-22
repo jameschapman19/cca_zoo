@@ -94,4 +94,6 @@ permutation importance is 5-7 times faster than one call per feature (24 s at 10
 
 One design per signal type, correlation 0.6. Width was varied only at 300 rows. The
 winning regime was read off the grid, not chosen beforehand. TFM-ACE had one
-configuration against eight per baseline.
+configuration against eight per baseline. Ten times the early-stopping patience and step
+cap for DCCA-MLP left it at or below its benchmark score, so the interaction and additive
+gaps over it are not an artefact of stopping early.
