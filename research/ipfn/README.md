@@ -578,3 +578,40 @@ on the same tasks. Excess in nats, SE of paired differences in brackets.
 - The price is a slightly smaller gain on typical linear tasks.
 - The curved prior has twice the confounding and curved edges, so this can't say which
   removed the harm. This comparison wasn't one of the pass marks.
+
+## Milestone 8: up to ten variables (design and trial)
+
+**Question.** With more variables to choose from, does choosing beat random when the
+cause is ruled out, on hard cases too?
+
+**The `ten` prior** (`prior.TEN`). Curved systems of 3 to 10 variables with 1.5 parents
+each on average. 60% have a hidden confounder, which drives two to four variables.
+
+**Two networks.** `CellPFN` (`--tokens cells`) gives each cell its own token and takes any
+number of variables. The row network has one token per row and a fixed number of columns.
+
+**Trial** (from scratch, batch 32, CPU; cells on 3 cores, rows on 1). Excess in nats with
+200 rows, half interventional:
+
+| | steps | minutes | unconfounded | confounded |
+|---|---|---|---|---|
+| cells | 1,200 | 64 | 0.195 | 0.229 |
+| rows | 1,200 | 11 | 0.252 | 0.295 |
+| rows | 6,000 | 58 | 0.147 | 0.191 |
+| rows | 8,000 | 75 | 0.146 | 0.187 |
+
+![Trial](results/m8/trial/trial.png)
+
+Cells learn more per step, rows far more per minute. One seed each, both barely trained,
+and each run's learning rate decays over its own number of steps, so step-for-step
+comparisons are rough. A GPU would change the cost ratio.
+
+**What would count as success** for a full run, set before it:
+1. *Learning.* Excess with 200 half-interventional rows at most half the row trial's:
+   0.073 unconfounded and 0.094 confounded.
+2. *Interventions matter.* On confounded tasks those contexts beat observational ones of
+   the same size by more than 2 SE.
+3. *Choosing, typical tasks, cause ruled out.* Active beats random by more than 2 SE
+   after two experiments.
+4. *Choosing, hard cases, cause ruled out.* Active beats random by more than 2 SE after
+   five experiments, and is no worse than observing.
