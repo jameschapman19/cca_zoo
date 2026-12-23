@@ -9,6 +9,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `cca_zoo.tabular.ACECCA`: nonlinear CCA by alternating conditional expectations, with
+  TabICLv2 as the default regressor (new `tfm` extra) or any sklearn regressor.
 - `LeJEPA(unbiased=True)` uses an unbiased estimate of SIGReg's squared characteristic-function
   error, dropping the `i = j` terms of the empirical characteristic function's squared
   modulus. The default plug-in statistic, which the reference implementation uses, has

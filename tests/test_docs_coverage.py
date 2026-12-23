@@ -24,6 +24,7 @@ MODULE_DOC_PAGES = {
     "cca_zoo.preprocessing": "preprocessing.md",
     "cca_zoo.sparse": "sparse.md",
     "cca_zoo.stochastic": "stochastic.md",
+    "cca_zoo.tabular": "tabular.md",
 }
 
 

@@ -127,7 +127,7 @@ jobs:
         run: |
           uv run pytest --doctest-modules --no-cov \
             cca_zoo/linear cca_zoo/nonparametric cca_zoo/datasets cca_zoo/model_selection cca_zoo/metrics \
-            cca_zoo/gam cca_zoo/gp cca_zoo/sparse cca_zoo/stochastic cca_zoo/preprocessing
+            cca_zoo/gam cca_zoo/gp cca_zoo/sparse cca_zoo/stochastic cca_zoo/tabular cca_zoo/preprocessing
 
       - name: Upload coverage
         uses: codecov/codecov-action@v4

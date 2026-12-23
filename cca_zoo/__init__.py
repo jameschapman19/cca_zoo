@@ -17,5 +17,6 @@ __all__ = [
     "probabilistic",
     "sparse",
     "stochastic",
+    "tabular",
     "tree",
 ]
