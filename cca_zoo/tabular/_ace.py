@@ -101,7 +101,9 @@ class ACECCA(BaseModel):
     Components are extracted one at a time. Each is deflated against spline
     functions of the earlier ones, so that it is a new association rather than
     a transform of an earlier one; an association that is a smooth function of
-    an earlier score is therefore not reported. Extraction stops early, leaving
+    an earlier score is therefore not reported. The splines are additive, so a
+    product of earlier components is not removed and can be reported as a new
+    one. Extraction stops early, leaving
     ``n_components_`` below ``n_components``, at a later component whose
     out-of-fold correlation is not positive. ``transform`` predicts new rows
     with every training row as context.

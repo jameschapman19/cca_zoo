@@ -43,7 +43,9 @@ features.
 Components are extracted one at a time, and each has what smooth functions of the earlier ones
 explain removed from it. A second component is therefore a different association, not the square
 of the first; equally, a real association that happens to be a smooth function of an earlier
-score is not reported. Fewer than `n_components` may come back (`n_components_`): extraction
+score is not reported. The smooth functions are additive: a product of two earlier
+components is not removed, and can be reported as a third one when it correlates more strongly
+than any real association left. Fewer than `n_components` may come back (`n_components_`): extraction
 stops at a later component whose out-of-fold correlation is not positive. That rule is not a
 significance test, so check any later component on held-out data. It is also not canonical
 correlation analysis' ordering of a joint subspace.
