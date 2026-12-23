@@ -132,6 +132,11 @@ class ACECCA(BaseModel):
         to be unpredictable from the earlier ones; the spline deflation here
         approximates that.
 
+        Sprekeler, H., Zito, T. & Wiskott, L. (2014). An extension of slow
+        feature analysis for nonlinear blind source separation. JMLR 15,
+        921-947. Extracts sources one at a time, removing nonlinear functions
+        of the earlier ones.
+
         Breiman, L. & Friedman, J. H. (1985). Estimating optimal
         transformations for multiple regression and correlation. *JASA*, 80,
         580-598.
