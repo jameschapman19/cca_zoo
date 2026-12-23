@@ -62,6 +62,7 @@ from prior import (
     sample_tasks,
     take,
 )
+from train import PRIORS
 
 from experiments.exp1 import GRID, INK, MUTED, _git_commit, backdoor_bias, load
 
@@ -177,9 +178,15 @@ def run(
     shard: int,
     shards: int,
     policies: tuple[str, ...],
+    task_prior: str | None = None,
 ) -> dict:
-    """Excess NLL after each experiment, per policy, for one shard of a panel."""
+    """Excess NLL after each experiment, per policy, for one shard of a panel.
+
+    Tasks come from ``task_prior``, or by default the checkpoint's own prior.
+    """
     model, prior = load(checkpoint)
+    if task_prior is not None:
+        prior = PRIORS[task_prior]
     tasks = panel_tasks(prior, config, panel)
     chunks = range(shard, config.tasks // config.chunk, shards)
     out: dict = {policy: {"excess": [], "choices": []} for policy in policies}
@@ -296,6 +303,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("--panel", choices=PANELS)
+    parser.add_argument("--task-prior", choices=PRIORS, help="default: the model's")
     parser.add_argument("--shard", type=int, default=0)
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--tasks", type=int, default=Exp2Config.tasks)
@@ -331,10 +339,14 @@ def main() -> None:
         plot(summary, shards[0]["config"]["budget"], args.title, out / "exp2.png")
         return
     policies = tuple(args.policies)
-    result = run(args.checkpoint, config, args.panel, args.shard, args.shards, policies)
+    result = run(
+        args.checkpoint, config, args.panel, args.shard, args.shards, policies,
+        args.task_prior,
+    )  # fmt: skip
     record = {
         "config": asdict(config),
         "panel": args.panel,
+        "task_prior": args.task_prior,
         "shard": args.shard,
         "shards": args.shards,
         "checkpoint": str(args.checkpoint),
