@@ -27,6 +27,7 @@ RHO = np.array([0.9, 0.8, 0.5])
 _rng = torch.Generator().manual_seed(0)
 FREQS = torch.randn(3, 200, generator=_rng)
 PHASES = 2 * torch.pi * torch.rand(200, generator=_rng)
+LINEAR = False
 
 
 def trap(seed: int, n: int) -> tuple[list[Tensor], np.ndarray]:
@@ -51,6 +52,8 @@ def trap(seed: int, n: int) -> tuple[list[Tensor], np.ndarray]:
 def basis(s: Tensor) -> Tensor:
     """A constant, the standardised earlier scores and random features of them."""
     features = torch.cos(s @ FREQS[: s.shape[1]] + PHASES)
+    if LINEAR:  # the control: sequential CCA, removing linear functions only
+        features = features[:, :0]
     return torch.cat([torch.ones(len(s), 1), s, features], 1)
 
 
@@ -94,6 +97,7 @@ class Heads(nn.Module):
 if __name__ == "__main__":
     torch.set_num_threads(1)
     seed, case = int(sys.argv[1]), sys.argv[2]
+    LINEAR = sys.argv[3:] == ["linear"]
     torch.manual_seed(seed)
     (x, y), u = (trap if case == "trap" else subtype)(seed, 7000)
     k = u.shape[1]
@@ -127,7 +131,7 @@ if __name__ == "__main__":
     )
     corr = [float(np.corrcoef(p[:, i], q[:, i])[0, 1]) for i in range(k)]
     with OUT.open("a") as handle:
-        row = {"case": case, "seed": seed, "corr": corr, "match": match.tolist(),
+        row = {"case": case, "seed": seed, "linear": LINEAR, "corr": corr, "match": match.tolist(),
                "product": product.tolist()}  # fmt: skip
         handle.write(json.dumps(row) + "\n")
     print(case, seed, np.round(corr, 2), "diag", np.round(np.diag(match), 2),
