@@ -64,8 +64,9 @@ for offset, linear, colour, label in [
 right.set_xticks(range(3), ["1st\nr = 0.9", "2nd\nr = 0.8", "3rd\nr = 0.5"])
 right.set_title("three components with a product and square trap", size=12)
 right.set_ylabel("|correlation| with the matching latent")
-right.legend(frameon=False, loc="lower left")
+right.legend(frameon=False, loc="upper center", ncol=2)
 for ax in (left, right):
     ax.spines[["top", "right"]].set_visible(False)
     ax.set_ylim(-0.03, 1.05)
+right.set_ylim(0, 1.18)
 fig.savefig(HERE / "figures" / "residual.png", dpi=200)
