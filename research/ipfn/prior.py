@@ -325,14 +325,15 @@ def _pilot(scm: SCM, generator: torch.Generator) -> None:
 
 def _drive(scm: SCM, x: Tensor, hidden: Tensor, k: int) -> Tensor:
     """(b, n) mean of variable k given rows x of its parents and the confounder."""
+    x = x[..., :k]  # canonical order: only earlier variables can be parents
     if scm.curved:
-        spread = scm.spread[:, None]
-        u = (x - scm.centre[:, None]) / spread
-        angle = u[..., None] * scm.frequency[:, None, :, k] + scm.phase[:, None, :, k]
+        spread = scm.spread[:, None, :k]
+        u = (x - scm.centre[:, None, :k]) / spread
+        angle = u[..., None] * scm.frequency[:, None, :k, k] + scm.phase[:, None, :k, k]
         curve = angle.cos().sum(-1) * math.sqrt(2 / scm.frequency.shape[-1])
-        bend = scm.bend[:, None, :, k]
+        bend = scm.bend[:, None, :k, k]
         x = spread * (bend.cos() * u + bend.sin() * curve)
-    parents = (x * scm.weights[:, None, :, k]).sum(-1)
+    parents = (x * scm.weights[:, None, :k, k]).sum(-1)
     return parents + hidden * scm.confounder[:, None, k]
 
 
