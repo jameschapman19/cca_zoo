@@ -1,0 +1,102 @@
+{
+ "config": {
+  "start_rows": 50,
+  "budget": 2,
+  "tasks": 1024,
+  "targets": 8,
+  "samples": 32,
+  "grid": [
+   -3.0,
+   -1.5,
+   1.5,
+   3.0
+  ],
+  "imagined": 32,
+  "chunk": 16,
+  "pool": 8192,
+  "biased": 0.1,
+  "seed": 40000,
+  "oracle_draws": 8192,
+  "ban_cause": false
+ },
+ "shards": 4,
+ "commits": [
+  "4df5387991c2777b9ef4792350e8f1a939e62812"
+ ],
+ "summary": {
+  "prior": {
+   "active_minus_random": {
+    "mean": [
+     0.0,
+     -0.0464,
+     -0.0531
+    ],
+    "se": [
+     0.0,
+     0.0059,
+     0.0062
+    ]
+   },
+   "active_minus_direct": {
+    "mean": [
+     0.0,
+     0.0071,
+     0.0129
+    ],
+    "se": [
+     0.0,
+     0.0031,
+     0.0033
+    ]
+   },
+   "active": {
+    "tasks": 1024,
+    "mean": [
+     0.2021,
+     0.1356,
+     0.1205
+    ],
+    "se": [
+     0.0116,
+     0.0078,
+     0.0072
+    ],
+    "on_cause": 0.691,
+    "on_outcome": 0.155,
+    "abs_value": 2.774
+   },
+   "random": {
+    "tasks": 1024,
+    "mean": [
+     0.2021,
+     0.182,
+     0.1736
+    ],
+    "se": [
+     0.0116,
+     0.0106,
+     0.0105
+    ],
+    "on_cause": 0.268,
+    "on_outcome": 0.261,
+    "abs_value": 2.249
+   },
+   "direct": {
+    "tasks": 1024,
+    "mean": [
+     0.2021,
+     0.1285,
+     0.1076
+    ],
+    "se": [
+     0.0116,
+     0.0071,
+     0.0061
+    ],
+    "on_cause": 1.0,
+    "on_outcome": 0.0,
+    "abs_value": 3.0
+   }
+  }
+ }
+}

@@ -1,0 +1,128 @@
+{
+ "commit": "4df5387991c2777b9ef4792350e8f1a939e62812",
+ "linear": "results/m5/reveal/checkpoint.pt",
+ "curved": "results/m7/curved/checkpoint.pt",
+ "rows": 200,
+ "result": {
+  "curved/observational/unconfounded": {
+   "linear": [
+    0.1377,
+    0.0074
+   ],
+   "curved": [
+    0.1233,
+    0.0066
+   ],
+   "change": [
+    -0.0144,
+    0.0024
+   ],
+   "tasks": 395
+  },
+  "curved/observational/confounded": {
+   "linear": [
+    0.2228,
+    0.0087
+   ],
+   "curved": [
+    0.1854,
+    0.0078
+   ],
+   "change": [
+    -0.0374,
+    0.0026
+   ],
+   "tasks": 629
+  },
+  "curved/mixed/unconfounded": {
+   "linear": [
+    0.0585,
+    0.0043
+   ],
+   "curved": [
+    0.0426,
+    0.0028
+   ],
+   "change": [
+    -0.0159,
+    0.0021
+   ],
+   "tasks": 422
+  },
+  "curved/mixed/confounded": {
+   "linear": [
+    0.0831,
+    0.0051
+   ],
+   "curved": [
+    0.0592,
+    0.0034
+   ],
+   "change": [
+    -0.0239,
+    0.0025
+   ],
+   "tasks": 602
+  },
+  "brief/observational/unconfounded": {
+   "linear": [
+    0.1714,
+    0.0055
+   ],
+   "curved": [
+    0.1858,
+    0.0063
+   ],
+   "change": [
+    0.0144,
+    0.0015
+   ],
+   "tasks": 736
+  },
+  "brief/observational/confounded": {
+   "linear": [
+    0.269,
+    0.0159
+   ],
+   "curved": [
+    0.2642,
+    0.0168
+   ],
+   "change": [
+    -0.0048,
+    0.0025
+   ],
+   "tasks": 288
+  },
+  "brief/mixed/unconfounded": {
+   "linear": [
+    0.0356,
+    0.0019
+   ],
+   "curved": [
+    0.039,
+    0.002
+   ],
+   "change": [
+    0.0034,
+    0.0005
+   ],
+   "tasks": 701
+  },
+  "brief/mixed/confounded": {
+   "linear": [
+    0.0542,
+    0.0043
+   ],
+   "curved": [
+    0.0557,
+    0.0044
+   ],
+   "change": [
+    0.0015,
+    0.0008
+   ],
+   "tasks": 323
+  }
+ }
+}
