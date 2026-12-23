@@ -65,3 +65,13 @@ EY, 5 seeds: correlation of the second score with the real second association 0.
 so it is learnable. The λ = 1 penalty fails earlier, taking the square at κ = 0.16. Plain EY
 takes the square throughout. The objective is not usable as it stands: it cannot tell
 dependence from shared inputs.
+
+Correction (`overlap_control.py`, first correlation set to zero): plain EY finds the second
+association alone in 5/5 seeds at κ = 0.35 but only 1/5 at κ = 0.56. The loss at 0.56 is
+therefore confounded with training difficulty. The failure at 0.35 is not.
+
+## LeJEPA on the same test (`sigreg.py`)
+
+λ = 0.05, median correlation with the second association: 0.99, 0.98, 0.90, 0.09 across
+κ = 0, 0.16, 0.35, 0.56. On the two-group label it recovers the first association at 0.85,
+against 1.00 for EY. λ = 0.5 is unstable.
