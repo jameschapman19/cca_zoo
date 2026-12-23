@@ -42,8 +42,12 @@ def predict(x: np.ndarray, y: np.ndarray, new: np.ndarray) -> np.ndarray:
 if __name__ == "__main__":
     torch.set_num_threads(1)
     a = float(sys.argv[1])
+    rows = OUT.read_text().splitlines() if OUT.exists() else []
+    done = {(r["a"], r["seed"], r["mode"]) for r in map(json.loads, rows)}
     for seed in range(5):
         for mode in ("none", "projector", "nested"):
+            if (a, seed, mode) in done:
+                continue
             torch.manual_seed(seed)
             (x, y), u = data(seed, a, 7000)
             f, g = mlp(5, 2), mlp(5, 2)
@@ -53,6 +57,7 @@ if __name__ == "__main__":
             )
 
             def objective(rows: slice | Tensor) -> Tensor:
+                """The loss of the chosen mode on some rows."""
                 p, q = f(x[rows]), g(y[rows])
                 if mode == "none":
                     return loss(p, q)
@@ -88,14 +93,15 @@ if __name__ == "__main__":
             # What h as a whole says about each source.
             carried = predict(h[train], u[train], h[test])
             first = h[:, :1]
+            alone = predict(first[train], u[train], first[test])
             new = h[:, 1] - predict(first[train], h[train, 1], first)
             corr = lambda p, q: float(abs(np.corrcoef(p, q)[0, 1]))  # noqa: E731
             row = {
                 "a": a, "seed": seed, "mode": mode,
                 "u1": corr(carried[:, 0], u[test, 0]),
                 "u2": corr(carried[:, 1], u[test, 1]),
-                "h1_u1": corr(predict(first[train], u[train, 0], first[test]), u[test, 0]),
-                "h1_u2": corr(predict(first[train], u[train, 1], first[test]), u[test, 1]),
+                "h1_u1": corr(alone[:, 0], u[test, 0]),
+                "h1_u2": corr(alone[:, 1], u[test, 1]),
                 "new_u2": corr(new[test], u[test, 1]),
             }  # fmt: skip
             with OUT.open("a") as handle:
