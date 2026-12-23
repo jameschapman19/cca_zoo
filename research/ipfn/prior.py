@@ -52,11 +52,16 @@ class PriorConfig:
     min_vars: int = 3
     max_vars: int = 5
     edge_prob: float = 0.5
+    # If set, an edge's probability is 2 * mean_parents / (d - 1), at most edge_prob,
+    # so a variable has this many parents on average however large the system.
+    mean_parents: float | None = None
     weight_low: float = 0.5
     weight_high: float = 2.0
     noise_low: float = 0.1
     noise_high: float = 1.0
     confounded_prob: float = 0.3
+    # the hidden confounder drives 2 to this many variables, uniformly
+    max_reach: int = 2
     # "uniform": magnitudes U(weight_low, weight_high); "halfnormal": low + |N(0, 1)|
     weight_dist: str = "uniform"
     # "uniform" or "loguniform" over [noise_low, noise_high]
@@ -94,6 +99,9 @@ WIDENED = PriorConfig(
 
 # Curved edges, and twice the brief's share of tasks with a hidden confounder.
 CURVED = PriorConfig(mechanism="curved", confounded_prob=0.6)
+# Up to ten variables. The confounder reaches up to four of them, so that queries it
+# distorts don't become rare as the systems grow.
+TEN = replace(CURVED, max_vars=10, mean_parents=1.5, max_reach=4)
 PILOT_ROWS = 1024  # simulated rows that set a curved SCM's centres and spreads
 
 
@@ -105,8 +113,8 @@ class SCM:
         weights: (b, D, D), ``weights[t, i, j]`` is the edge i -> j; strictly
             upper triangular.
         noise: (b, D) noise sd, zero for absent variables.
-        confounder: (b, D) hidden confounder's loadings, nonzero on two
-            variables or none.
+        confounder: (b, D) hidden confounder's loadings, nonzero on the
+            variables it drives (none if there is no confounder).
         present: (b, D) bool.
         perm: (b, D) long, the canonical index of each slot.
         centre: (b, D) observational means.
@@ -251,15 +259,24 @@ def sample_scms(
     present = torch.arange(D, device=device) < d[:, None]
     both = present[:, :, None] & present[:, None, :]
     forward = torch.ones(D, D, dtype=torch.bool, device=device).triu(1)
-    coin = torch.rand(shape, generator=generator, device=device) < config.edge_prob
+    chance = torch.full((batch, 1, 1), config.edge_prob, device=device)
+    if config.mean_parents is not None:
+        chance = (2 * config.mean_parents / (d - 1)).clamp(max=config.edge_prob)
+        chance = chance[:, None, None]
+    coin = torch.rand(shape, generator=generator, device=device) < chance
     edges = forward & both & coin
     weights = _weights(shape, config, generator, device) * edges
     noise = _noise((batch, D), config, generator, device) * present
 
-    # The confounder hits two distinct present variables, picked by a random key.
+    # The confounder hits distinct present variables, picked by a random key: two,
+    # or up to max_reach.
     key = torch.rand(batch, D, generator=generator, device=device)
-    pair = key.masked_fill(~present, 2.0).argsort(-1)[:, :2]
-    hit = torch.zeros(batch, D, dtype=torch.bool, device=device).scatter(1, pair, True)
+    rank = key.masked_fill(~present, 2.0).argsort(-1).argsort(-1)
+    reach = torch.full((batch,), 2, device=device)
+    if config.max_reach > 2:
+        sizes = (2, config.max_reach + 1)
+        reach = torch.randint(*sizes, (batch,), generator=generator, device=device)
+    hit = (rank < reach[:, None]) & present
     coin = torch.rand(batch, generator=generator, device=device)
     confounded = coin < config.confounded_prob
     loading = _weights((batch, D), config, generator, device)
@@ -734,25 +751,26 @@ def first_plain_query(task: Task) -> Task:
 def with_query(
     task: Task, values: Tensor, intervened: Tensor, observed: Tensor, target: Tensor
 ) -> Task:
-    """The tasks with one new query each, with no samples or oracle.
+    """The tasks with m new queries each, with no samples or oracle.
 
     Args:
         task: b tasks.
-        values: (b, D) standardised query-row values, slot order.
-        intervened: (b, D) bool, the do cell.
-        observed: (b, D) bool, the cells the query shows.
-        target: (b,) long, the slot asked about.
+        values: (b, m, D) standardised query-row values, slot order.
+        intervened: (b, m, D) bool, the do cell.
+        observed: (b, m, D) bool, the cells the query shows.
+        target: (b, m) long, the slot asked about.
     """
-    b, D = values.shape
-    assert intervened.shape == observed.shape == (b, D) and target.shape == (b,)
+    b, m, D = values.shape
+    assert intervened.shape == observed.shape == (b, m, D), intervened.shape
+    assert target.shape == (b, m), target.shape
     assert bool((intervened <= observed).all())
-    zeros = torch.zeros(b, 1, device=values.device)
+    zeros = torch.zeros(b, m, device=values.device)
     return replace(
         task,
-        query_values=(values * observed)[:, None],
-        query_intervened=intervened[:, None],
-        query_observed=observed[:, None],
-        query_target=target[:, None],
+        query_values=values * observed,
+        query_intervened=intervened,
+        query_observed=observed,
+        query_target=target,
         query_samples=zeros[..., None],
         oracle_mean=zeros,
         oracle_sd=zeros + 1,

@@ -30,7 +30,7 @@ import torch
 from eval import NIGPrior, known_graph_nll, oracle_nll, pc_ida_nll
 from matplotlib.lines import Line2D
 from matplotlib.ticker import NullLocator
-from model import InterventionalPFN, ModelConfig
+from model import InterventionalPFN, ModelConfig, build_model
 from prior import PriorConfig, Task, do_moments, observational_covariance, sample_tasks
 
 OUT = Path(__file__).resolve().parents[1] / "results" / "m3"
@@ -74,9 +74,7 @@ def load(checkpoint: Path) -> tuple[InterventionalPFN, PriorConfig]:
     """The trained model and the prior it was trained on."""
     state = torch.load(checkpoint, map_location="cpu", weights_only=False)
     settings = state["settings"]
-    model = InterventionalPFN(
-        ModelConfig(**settings["model"]), state["model"]["bar.borders"]
-    )
+    model = build_model(ModelConfig(**settings["model"]), state["model"]["bar.borders"])
     model.load_state_dict(state["model"])
     return model.eval(), PriorConfig(**settings["prior"])
 

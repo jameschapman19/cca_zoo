@@ -155,7 +155,8 @@ def test_imagined_rows_and_information_gain() -> None:
     ).eval()
     slot = task.query_intervened[:, 0].int().argmax(-1)
     value = torch.full((4,), 1.5)
-    values, intervened, observed = imagine_rows(model, task, slot, value, generator)
+    cells = imagine_rows(model, task, slot[:, None], value[:, None], generator)
+    values, intervened, observed = (x[:, 0] for x in cells)
     assert torch.equal(observed, task.present)
     assert torch.equal(values[intervened], value)
     slots = torch.stack([slot, task.query_target[:, 0]], -1)
@@ -214,3 +215,18 @@ def test_exact_nll_and_true_rows() -> None:
             model, task, slots, torch.ones(4, 2), 3, generator, form, "true"
         )
         assert gain.shape == (4, 2) and bool(torch.isfinite(gain).all())
+
+
+@torch.no_grad()
+def test_predict_in_slices_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Slicing the batch gives the outputs of one forward pass, for both networks."""
+    import eval as evaluation
+    from model import ModelConfig, build_model, prior_borders
+
+    monkeypatch.setattr(evaluation, "SLICE", 400)
+    task = sample_tasks(PriorConfig(), 7, torch.Generator().manual_seed(5), rows=30)
+    for tokens in ("rows", "cells"):
+        torch.manual_seed(0)
+        small = ModelConfig(tokens=tokens, d_model=32, layers=1, heads=2, ff=64)
+        model = build_model(small, prior_borders(task.query_samples, small.bins))
+        assert torch.allclose(evaluation.predict(model, task), model(task), atol=1e-5)

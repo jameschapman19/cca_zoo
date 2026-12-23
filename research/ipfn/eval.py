@@ -50,7 +50,9 @@ from torch import Tensor
 from torch.nn.functional import one_hot
 
 LOG_2PI = math.log(2 * math.pi)
-SLICE = 512  # contexts per forward pass when imagining and scoring EIG rows
+# Tokens per forward pass without gradients: scoring EIG or drift at once needs
+# gigabytes.
+SLICE = 2**18
 
 
 def oracle_nll(task: Task) -> Tensor:
@@ -333,6 +335,16 @@ def bar_kl(p: Tensor, q: Tensor) -> Tensor:
     return (p * (p.log() - q.log())).sum(-1)
 
 
+@torch.no_grad()
+def predict(model: torch.nn.Module, task: Task) -> Tensor:
+    """``model(task)`` in slices of the batch, to bound memory."""
+    b, n, D = task.values.shape
+    per_row = D if model.config.tokens == "cells" else 1
+    size = max(1, SLICE // ((n + task.query_target.shape[1]) * per_row))
+    parts = torch.arange(b, device=task.values.device).split(size)
+    return torch.cat([model(take(task, part)) for part in parts])
+
+
 def drift_statistics(
     base: Tensor, imagined: Tensor, base_mean: Tensor, base_sd: Tensor, means: Tensor
 ) -> dict[str, Tensor]:
@@ -399,7 +411,11 @@ def continuations(
     if rows == "full":
         slot = intervened.int().argmax(-1)
         value = (many.query_values[:, 0] * intervened).sum(-1)
-        values, intervened, observed = imagine_rows(model, many, slot, value, generator)
+        shape = (len(logits), imagined)
+        cells = imagine_rows(
+            model, single, slot.view(shape), value.view(shape), generator
+        )
+        values, intervened, observed = (x.flatten(0, 1) for x in cells)
     else:
         D = single.present.shape[1]
         draws = model.bar.sample(logits.repeat_interleave(imagined, 0), generator)
@@ -449,10 +465,10 @@ def drift(
     tensors.
     """
     single = one_query_each(task)
-    logits = model(single)[:, 0]
+    logits = predict(model, single)[:, 0]
     n, k = logits.shape
     grown = continuations(model, single, logits, imagined, rows, generator)
-    updated = model(grown)[:, 0]
+    updated = predict(model, grown)[:, 0]
     base_mean, base_sd = model.bar.moments(logits)
     means = model.bar.moments(updated)[0].view(n, imagined)
     return drift_statistics(
@@ -472,36 +488,45 @@ def imagine_rows(
     value: Tensor,
     generator: torch.Generator,
 ) -> tuple[Tensor, Tensor, Tensor]:
-    """One imagined row per task under do(X_slot = value), from the model itself.
+    """Imagined rows per task under do(X_slot = value), from the model itself.
 
     The other present variables are drawn one at a time in a random order, each
-    from p(X_k | do(X_slot = value), the cells drawn so far, context).
+    from p(X_k | do(X_slot = value), the cells drawn so far, context). A task's m
+    rows are queries on one shared context: queries don't see each other, so this
+    equals a context per row and costs far less.
+
+    Args:
+        model: the PFN.
+        task: b tasks; their own queries are ignored.
+        slot: (b, m) long, each row's intervened slot.
+        value: (b, m) standardised do-values.
+        generator: random source.
 
     Returns:
-        values, intervened and observed, each (b, D), slot order.
+        values, intervened and observed, each (b, m, D), slot order.
     """
     b, D = task.present.shape
-    assert slot.shape == value.shape == (b,), (slot.shape, value.shape)
+    m = slot.shape[1]
+    assert slot.shape == value.shape == (b, m), (slot.shape, value.shape)
     intervened = one_hot(slot, D).bool()
-    eligible = task.present & ~intervened
-    key = torch.rand(b, D, generator=generator, device=value.device)
+    eligible = task.present[:, None] & ~intervened
+    key = torch.rand(b, m, D, generator=generator, device=value.device)
     order = key.masked_fill(~eligible, 2.0).argsort(-1)
-    values = value[:, None] * intervened
+    values = value[..., None] * intervened
     observed = intervened.clone()
     for step in range(D - 1):
-        target = order[:, step]
-        active = eligible.gather(-1, target[:, None])[:, 0]
+        target = order[..., step]
+        active = eligible.gather(-1, target[..., None])
         if not bool(active.any()):
             break
         query = with_query(task, values, intervened, observed, target)
-        # In slices: EIG imagines thousands of rows at once.
-        parts = torch.arange(b, device=value.device).split(SLICE)
-        logits = torch.cat([model(take(query, part))[:, 0] for part in parts])
-        draw = model.bar.sample(logits, generator)
-        hot = one_hot(target, D).bool() & active[:, None]
-        values = torch.where(hot, draw[:, None], values)
+        draw = model.bar.sample(predict(model, query), generator)
+        hot = one_hot(target, D).bool() & active
+        values = torch.where(hot, draw[..., None], values)
         observed = observed | hot
-    assert bool((observed == task.present).all()), "an imagined row is incomplete"
+    assert bool((observed == task.present[:, None]).all()), (
+        "an imagined row is incomplete"
+    )
     return values, intervened, observed
 
 
@@ -564,26 +589,22 @@ def expected_information_gain(
     assert form in ("kl", "entropy", "truth"), form
     assert rows in ("imagined", "true"), rows
     assert bool(task.present.gather(-1, slots).all()), "candidate on an absent slot"
-    base = model(task)
+    base = predict(model, task)
     many = repeat_tasks(task, c * imagined)
-    slot = slots.repeat_interleave(imagined, 1).reshape(-1)
-    value = values.repeat_interleave(imagined, 1).reshape(-1)
+    slot = slots.repeat_interleave(imagined, 1)
+    value = values.repeat_interleave(imagined, 1)
     if rows == "true":
-        grown = append_rows(many, *run_experiment(many, slot, value, generator))
+        true = run_experiment(many, slot.reshape(-1), value.reshape(-1), generator)
+        grown = append_rows(many, *true)
     else:
-        row, hot, observed = imagine_rows(model, many, slot, value, generator)
-        grown = append_rows(many, row[:, None], hot[:, None], observed[:, None])
-    # Scored in slices: all b * c * M grown contexts at once need gigabytes.
-    scores = []
-    for part in torch.arange(b * c * imagined, device=base.device).split(SLICE):
-        some = take(grown, part)
-        before = base[part // (c * imagined)]
-        after = model(some)
-        if form == "truth":
-            gain = exact_nll(model, before, some) - exact_nll(model, after, some)
-        elif form == "entropy":
-            gain = model.bar.entropy(before) - model.bar.entropy(after)
-        else:
-            gain = bar_kl(torch.softmax(after, -1), torch.softmax(before, -1))
-        scores.append(gain.mean(-1))
-    return torch.cat(scores).view(b, c, imagined).mean(-1)
+        cells = imagine_rows(model, task, slot, value, generator)
+        grown = append_rows(many, *(x.flatten(0, 1)[:, None] for x in cells))
+    after = predict(model, grown)
+    before = base.repeat_interleave(c * imagined, 0)
+    if form == "truth":
+        gain = exact_nll(model, before, grown) - exact_nll(model, after, grown)
+    elif form == "entropy":
+        gain = model.bar.entropy(before) - model.bar.entropy(after)
+    else:
+        gain = bar_kl(torch.softmax(after, -1), torch.softmax(before, -1))
+    return gain.mean(-1).view(b, c, imagined).mean(-1)

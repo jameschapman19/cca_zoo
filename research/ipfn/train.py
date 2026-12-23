@@ -31,11 +31,11 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import torch
-from eval import drift, drift_loss, oracle_nll
-from model import InterventionalPFN, ModelConfig, prior_borders
-from prior import CURVED, WIDENED, PriorConfig, Task, sample_tasks, take
+from eval import drift, drift_loss, oracle_nll, predict
+from model import InterventionalPFN, ModelConfig, build_model, prior_borders
+from prior import CURVED, TEN, WIDENED, PriorConfig, Task, sample_tasks, take
 
-PRIORS = {"brief": PriorConfig(), "widened": WIDENED, "curved": CURVED}
+PRIORS = {"brief": PriorConfig(), "widened": WIDENED, "curved": CURVED, "ten": TEN}
 VALIDATION_ROWS = (32, 64, 128, 200)
 
 
@@ -99,8 +99,8 @@ class Run:
         """Restore a checkpoint made with the same model and prior settings."""
         device = next(self.model.parameters()).device
         state = torch.load(path, map_location=device, weights_only=False)
-        for key in ("model", "prior"):
-            saved = state["settings"][key]
+        for key, cls in (("model", ModelConfig), ("prior", PriorConfig)):
+            saved = asdict(cls(**state["settings"][key]))  # fills newer settings
             assert saved == self.settings[key], f"checkpoint has other {key} settings"
         self.model.load_state_dict(state["model"])
         self.optimiser.load_state_dict(state["optimiser"])
@@ -167,7 +167,9 @@ def validate(model: InterventionalPFN, sets: dict[str, Task]) -> dict[str, dict]
                 }
             continue
         with _autocast(task.values.device):
-            nll = -model.log_prob(task).mean((1, 2))
+            logits = predict(model, task)[:, :, None]
+        logits = logits.expand(*task.query_samples.shape, model.config.bins)
+        nll = -model.bar.log_prob(logits, task.query_samples).mean((1, 2))
         if task.scm.curved and name.startswith("revealed/"):  # no exact answer
             report[name] = {"nll": round(float(nll.mean()), 4)}
             continue
@@ -204,12 +206,13 @@ def _git_commit() -> str:
 def build(model_config: ModelConfig, config: TrainConfig, device: torch.device) -> Run:
     """A fresh run: bin borders from prior samples, model, optimiser, random state."""
     prior = prior_of(config)
+    assert model_config.max_vars == prior.max_vars, (model_config, prior.max_vars)
     border_generator = torch.Generator(device).manual_seed(config.seed + 1)
     border_tasks = replace(prior, queries=32, samples=1)
     sample = sample_tasks(border_tasks, 2048, border_generator, device, rows=16)
     borders = prior_borders(sample.query_samples.cpu(), model_config.bins)
     torch.manual_seed(config.seed)  # the model's initial weights
-    model = InterventionalPFN(model_config, borders).to(device)
+    model = build_model(model_config, borders).to(device)
     optimiser = torch.optim.AdamW(
         model.parameters(), lr=config.lr, weight_decay=config.weight_decay
     )
@@ -235,7 +238,7 @@ def _start(run: Run, checkpoint: Path, init: str) -> None:
     elif init:
         device = next(run.model.parameters()).device
         state = torch.load(init, map_location=device, weights_only=False)
-        saved = state["settings"]["model"]
+        saved = asdict(ModelConfig(**state["settings"]["model"]))
         assert saved == run.settings["model"], "--init has other model settings"
         run.model.load_state_dict(state["model"])
 

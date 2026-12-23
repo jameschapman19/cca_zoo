@@ -1,14 +1,20 @@
-"""A row-token transformer that predicts an outcome's interventional distribution.
+"""Transformers that predict an outcome's interventional distribution.
 
-Each row is one token. Its input is five features per variable slot: value,
-intervention flag, observed flag, present flag (the slot holds a variable in this
-task) and target flag (the variable a query asks about; zero on context rows). A
-query row shows its do-value and, optionally, some of its own other cells, so the
-model can also give in-row conditionals p(X_o | do(X_c = v), X_S, context).
+``InterventionalPFN`` reads row by row: each row is one token. Its input is five
+features per variable slot: value, intervention flag, observed flag, present flag
+(the slot holds a variable in this task) and target flag (the variable a query asks
+about; zero on context rows). A query row shows its do-value and, optionally, some
+of its own other cells, so the model can also give in-row conditionals p(X_o |
+do(X_c = v), X_S, context).
 
 Every token attends to the context rows only, so context rows see each other and
 query rows see the context but not each other. There is no positional encoding:
 outputs are invariant to the order of the context rows.
+
+``CellPFN`` reads cell by cell, as TabPFN does: each cell is a token, and layers
+alternate attention among a row's cells with attention down each column. The same
+weights serve every variable in any position, so it takes any number of variables
+and its outputs also don't depend on their order.
 
 The output is a bar distribution over the standardised outcome, as in TabPFN: K
 bins whose borders are prior-sample quantiles, uniform density inside each inner
@@ -33,6 +39,8 @@ TAIL = 1 / (math.sqrt(2) * torch.erfinv(torch.tensor(0.5)).item())  # median -> 
 class ModelConfig:
     """Transformer sizes."""
 
+    # what one token is: "rows" (InterventionalPFN) or "cells" (CellPFN)
+    tokens: str = "rows"
     max_vars: int = 5
     d_model: int = 256
     layers: int = 6
@@ -152,6 +160,49 @@ def _half_normal(distance: Tensor, scale: Tensor) -> Tensor:
     return math.log(2) - 0.5 * math.log(2 * math.pi) - scale.log() - 0.5 * z**2
 
 
+class Attention(nn.Module):
+    """Pre-norm self-attention, returned without the residual."""
+
+    def __init__(self, config: ModelConfig) -> None:
+        super().__init__()
+        d = config.d_model
+        self.heads = config.heads
+        self.norm = nn.LayerNorm(d)
+        self.qkv = nn.Linear(d, 3 * d)
+        self.out = nn.Linear(d, d)
+
+    def forward(self, x: Tensor, keys: int, mask: Tensor | None = None) -> Tensor:
+        """x: (b, t, d); every token attends to the first ``keys`` tokens."""
+        b, t, d = x.shape
+        h = self.heads
+        q, k, v = self.qkv(self.norm(x)).view(b, t, 3, h, d // h).unbind(2)
+        q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
+        k, v = k[:, :, :keys], v[:, :, :keys]
+        attended = scaled_dot_product_attention(q, k, v, attn_mask=mask)
+        return self.out(attended.transpose(1, 2).reshape(b, t, d))
+
+
+class CellBlock(nn.Module):
+    """Attention among each row's cells, then down each column, then an MLP."""
+
+    def __init__(self, config: ModelConfig) -> None:
+        super().__init__()
+        d = config.d_model
+        self.across, self.down_column = Attention(config), Attention(config)
+        self.norm = nn.LayerNorm(d)
+        self.up, self.down = nn.Linear(d, config.ff), nn.Linear(config.ff, d)
+
+    def forward(self, x: Tensor, context: int, present: Tensor) -> Tensor:
+        """x: (b, m, D, d), context rows first; present: (b, D) bool."""
+        b, m, D, d = x.shape
+        mask = present[:, None].expand(b, m, D).reshape(b * m, 1, 1, D)
+        x = x + self.across(x.reshape(b * m, D, d), D, mask).view(b, m, D, d)
+        columns = x.transpose(1, 2).reshape(b * D, m, d)
+        columns = self.down_column(columns, context).view(b, D, m, d)
+        x = x + columns.transpose(1, 2)
+        return x + self.down(gelu(self.up(self.norm(x))))
+
+
 class Block(nn.Module):
     """Pre-norm transformer block where every token attends to the context rows."""
 
@@ -194,15 +245,7 @@ class InterventionalPFN(nn.Module):
 
     def forward(self, task: Task) -> Tensor:
         """(b, q, bins) logits of each query's outcome distribution."""
-        context = rows(task.values, task.intervened, task.observed, task.present)
-        target = nn.functional.one_hot(task.query_target, self.config.max_vars).bool()
-        queries = rows(
-            task.query_values,
-            task.query_intervened,
-            task.query_observed,
-            task.present,
-            target,
-        )
+        context, queries = _context_and_queries(task)
         n = context.shape[1]
         x = self.embed(torch.cat([context, queries], 1))
         for block in self.blocks:
@@ -215,6 +258,52 @@ class InterventionalPFN(nn.Module):
         logits = self(task)[:, :, None]
         expanded = logits.expand(*task.query_samples.shape, self.config.bins)
         return self.bar.log_prob(expanded, task.query_samples)
+
+
+class CellPFN(InterventionalPFN):
+    """The same predictor with a token per cell, read out at the target's cell."""
+
+    def __init__(self, config: ModelConfig, borders: Tensor) -> None:
+        nn.Module.__init__(self)
+        assert borders.numel() == config.bins + 1, (borders.shape, config.bins)
+        self.config = config
+        d = config.d_model
+        self.embed = nn.Sequential(nn.Linear(FEATURES, d), nn.GELU(), nn.Linear(d, d))
+        self.blocks = nn.ModuleList(CellBlock(config) for _ in range(config.layers))
+        self.norm = nn.LayerNorm(d)
+        self.head = nn.Linear(d, config.bins)
+        self.bar = BarDistribution(borders)
+
+    def forward(self, task: Task) -> Tensor:
+        """(b, q, bins) logits of each query's outcome distribution."""
+        b, n, D = task.values.shape
+        q = task.query_target.shape[1]
+        x = self.embed(torch.cat(_context_and_queries(task), 1).view(b, n + q, D, -1))
+        for block in self.blocks:
+            x = block(x, n, task.present)
+        index = task.query_target[:, :, None, None].expand(b, q, 1, x.shape[-1])
+        target = x[:, n:].gather(2, index)[:, :, 0]
+        with torch.autocast(x.device.type, enabled=False):
+            return self.head(self.norm(target.float()))
+
+
+def build_model(config: ModelConfig, borders: Tensor) -> InterventionalPFN:
+    """The network that ``config.tokens`` names."""
+    return {"rows": InterventionalPFN, "cells": CellPFN}[config.tokens](config, borders)
+
+
+def _context_and_queries(task: Task) -> tuple[Tensor, Tensor]:
+    """Row features of the context (b, n, D * FEATURES) and queries (b, q, ...)."""
+    context = rows(task.values, task.intervened, task.observed, task.present)
+    target = nn.functional.one_hot(task.query_target, task.present.shape[1]).bool()
+    queries = rows(
+        task.query_values,
+        task.query_intervened,
+        task.query_observed,
+        task.present,
+        target,
+    )
+    return context, queries
 
 
 def rows(
