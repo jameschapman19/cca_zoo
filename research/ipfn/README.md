@@ -549,3 +549,32 @@ fine-tuning, so nearly unchanged), nats above the exact answer:
 
 **Limit.** Curves and confounding change together, so a gain can't be credited to
 either one alone.
+
+## Milestone 7: results
+
+70,000 steps, `results/m7/curved`. The comparison is the linear-trained milestone 5 model
+on the same tasks. Excess in nats, SE of paired differences in brackets.
+
+| Pass mark | Result | Verdict |
+|---|---|---|
+| Learning: excess falls by a third | 0.059 to 0.043 unconfounded (-27%), 0.083 to 0.059 confounded (-29%) | narrow miss |
+| Interventions still matter | confounded: 0.059 half interventional, 0.185 observational | pass |
+| Choosing still works | active - random -0.046 (0.006), active - direct +0.007 (0.003) | narrow miss: 2.3 SE behind direct |
+| No forgetting: rise under 0.02 | largest rise 0.014 (unconfounded, observational) | pass |
+
+**Cause ruled out** (the milestone 6 follow-up repeated on the same linear tasks).
+
+![Hard cases before and after](results/m7/ban_hard_before_after.png)
+
+| active - observe | linear-trained | curved-trained | change |
+|---|---|---|---|
+| hard cases, 5 experiments (256) | +0.105 (0.029) | -0.043 (0.020) | -0.148 (0.017) |
+| as the prior draws them, 2 experiments (1,024) | -0.070 (0.006) | -0.059 (0.005) | +0.012 (0.004) |
+
+- The harm on hard cases is gone, and the remaining gain over observing is small (2.1 SE).
+- On hard cases active is no better than random: +0.006 (0.011) after five experiments.
+  Choosing adds nothing measurable there. As the prior draws tasks it still does:
+  active - random -0.033 (0.004) after two.
+- The price is a slightly smaller gain on typical linear tasks.
+- The curved prior has twice the confounding and curved edges, so this can't say which
+  removed the harm. This comparison wasn't one of the pass marks.
