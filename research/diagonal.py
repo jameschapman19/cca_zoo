@@ -31,7 +31,11 @@ LAM = 0.05
 if __name__ == "__main__":
     torch.set_num_threads(1)
     shift, mode = float(sys.argv[1]), sys.argv[2]
+    rows = OUT.read_text().splitlines() if OUT.exists() else []
+    done = {(r["a"], r["mode"], r["seed"]) for r in map(json.loads, rows)}
     for seed in range(5):
+        if (shift, mode, seed) in done:
+            continue
         torch.manual_seed(seed)
         (x, y), u = data(seed, shift, 7000)
         f, g = mlp(5, 2), mlp(5, 2)
