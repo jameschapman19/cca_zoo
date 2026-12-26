@@ -6,7 +6,7 @@ import math
 from typing import Any, ClassVar
 
 from numpy.typing import ArrayLike
-from sklearn.utils._array_api import device, get_namespace
+from sklearn.utils._array_api import get_namespace_and_device
 
 from cca_zoo._base import BaseModel
 from cca_zoo._utils._linalg import covariance, psd_inverse_sqrt
@@ -96,7 +96,7 @@ class GCCA(BaseModel):
             self.
         """
         views_ = self._setup_fit(views, sample_weight)
-        xp, _ = get_namespace(*views_)
+        xp, _, device = get_namespace_and_device(*views_)
         c_ = perview_parameter("shrinkage", self.shrinkage, 0.0, self.n_views_)
         mu = perview_parameter("view_weights", self.view_weights, 1.0, self.n_views_)
 
@@ -106,7 +106,7 @@ class GCCA(BaseModel):
         # SVD in place of an n x n eigenproblem.
         whiteners = []
         for v, ci in zip(views_, c_):
-            identity = xp.eye(v.shape[1], dtype=v.dtype, device=device(v))
+            identity = xp.eye(v.shape[1], dtype=v.dtype, device=device)
             cov = (1.0 - ci) * covariance(v) + ci * identity
             whiteners.append(psd_inverse_sqrt(cov, self._EPS))
         whitened = [math.sqrt(mi) * v @ r for v, r, mi in zip(views_, whiteners, mu)]

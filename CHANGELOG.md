@@ -42,6 +42,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Importing any estimator failed on scikit-learn 1.10, which renamed a private Array API
+  helper, `device`, that `MCCA`, `GCCA` and the base class used. They now use
+  `get_namespace_and_device`, which has the same name in every scikit-learn version from 1.8,
+  the oldest supported. The lockfile moves to 1.10 on Python 3.12 and later, so CI tests it.
+
 - `StochasticCCAEY` no longer fails with a `LinAlgError` when `batch_size` is smaller than
   `n_components`. Its starting weights whiten one mini-batch with a QR factorisation, which is
   not square for a batch of fewer rows than components; such a fit now whitens on

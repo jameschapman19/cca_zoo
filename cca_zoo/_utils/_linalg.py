@@ -11,7 +11,7 @@ import string
 from typing import Any
 
 import numpy as np
-from sklearn.utils._array_api import device, get_namespace
+from sklearn.utils._array_api import get_namespace, get_namespace_and_device
 
 
 def covariance(X: Any) -> Any:
@@ -23,9 +23,9 @@ def covariance(X: Any) -> Any:
 
 def block_diag(blocks: list[Any]) -> Any:
     """The square ``blocks`` along the diagonal of one matrix."""
-    xp, _ = get_namespace(*blocks)
+    xp, _, device = get_namespace_and_device(*blocks)
     total = sum(b.shape[0] for b in blocks)
-    matrix = xp.zeros((total, total), dtype=blocks[0].dtype, device=device(blocks[0]))
+    matrix = xp.zeros((total, total), dtype=blocks[0].dtype, device=device)
     start = 0
     for b in blocks:
         end = start + b.shape[0]
@@ -78,12 +78,10 @@ def floored(matrix: Any, floor: float) -> Any:
     Returns:
         Symmetric matrix of shape (p, p).
     """
-    xp, _ = get_namespace(matrix)
+    xp, _, device = get_namespace_and_device(matrix)
     eigenvalues = xp.linalg.eigvalsh(matrix)
     shift = max(0.0, floor * float(eigenvalues[-1]) - float(eigenvalues[0]))
-    return matrix + shift * xp.eye(
-        matrix.shape[0], dtype=matrix.dtype, device=device(matrix)
-    )
+    return matrix + shift * xp.eye(matrix.shape[0], dtype=matrix.dtype, device=device)
 
 
 def psd_inverse_sqrt(matrix: Any, floor: float) -> Any:

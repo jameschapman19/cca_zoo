@@ -7,7 +7,7 @@ from typing import Any, ClassVar
 
 from numpy.typing import ArrayLike
 from sklearn.decomposition import PCA
-from sklearn.utils._array_api import device, get_namespace
+from sklearn.utils._array_api import get_namespace, get_namespace_and_device
 
 from cca_zoo._base import BaseModel
 from cca_zoo._utils._linalg import block_diag, covariance, floored, gevp
@@ -17,8 +17,8 @@ from cca_zoo._utils._validation import perview_parameter
 
 def _eye(n: int, like: Any) -> Any:
     """The n-by-n identity in the namespace, dtype and device of ``like``."""
-    xp, _ = get_namespace(like)
-    return xp.eye(n, dtype=like.dtype, device=device(like))
+    xp, _, device = get_namespace_and_device(like)
+    return xp.eye(n, dtype=like.dtype, device=device)
 
 
 class MCCA(BaseModel):

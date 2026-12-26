@@ -16,8 +16,8 @@ from sklearn.utils import Tags, TransformerTags, check_random_state, metadata_ro
 from sklearn.utils._array_api import (
     _convert_to_numpy,
     _is_numpy_namespace,
-    device,
     get_namespace,
+    get_namespace_and_device,
 )
 from sklearn.utils._param_validation import Interval, StrOptions, validate_params
 from sklearn.utils.validation import (
@@ -211,8 +211,9 @@ class BaseModel(BaseEstimator, ABC):
                 f"than one sample's weight, got a sum of {float(xp.sum(weights))}."
             )
         if not self.center:
+            _, _, device = get_namespace_and_device(*validated)
             self.means_: list[Any] = [
-                xp.zeros(v.shape[1], dtype=v.dtype, device=device(v)) for v in validated
+                xp.zeros(v.shape[1], dtype=v.dtype, device=device) for v in validated
             ]
         elif weights is None:
             mean = np.nanmean if self._allows_nan else xp.mean
